@@ -1,0 +1,55 @@
+# Runtime data generated while the desktop pet is running
+data/runtime/
+data/crashes/
+data/logs/
+data/lockfile
+
+# User data / backups / databases (generated locally, not source code)
+data/Mika Backups/
+data/mika.db
+data/mika-system.json
+
+# Obvious backup directory
+Project-Backup/
+
+# Dependencies, bundled Electron runtime, and build output
+node_modules/
+desktop-pet/runtime/
+dist/
+build/
+out/
+.vite/
+.next/
+.nuxt/
+.turbo/
+cache/
+.temp/
+tmp/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+
+# Logs and local environment
+*.log
+.env
+.env.*
+!.env.example
+
+# Editor / OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Git-generated files
+*.orig
+*.rej
+
+# Large local character reference images
+/紫藤星月天使角色设定集.png
+/薰衣草少女Live2D部件图鉴.png

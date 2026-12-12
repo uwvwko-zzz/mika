@@ -1,0 +1,70 @@
+{
+  "Version": 3,
+  "FileReferences": {
+    "Moc": "Mika_Gaze.moc3",
+    "Textures": [
+      "Mika_Winged_Rig.4096/texture_original_opening.png"
+    ],
+    "Physics": "Mika_Winged_Rig.physics3.json",
+    "DisplayInfo": "Mika_Winged_Rig.cdi3.json",
+    "Expressions": [
+      {
+        "Name": "自然",
+        "File": "Mika_Reference_neutral.exp3.json"
+      },
+      {
+        "Name": "微笑",
+        "File": "Mika_Reference_gentle-smile.exp3.json"
+      },
+      {
+        "Name": "闭眼笑",
+        "File": "Mika_Reference_eyes-closed-smile.exp3.json"
+      },
+      {
+        "Name": "惊讶",
+        "File": "Mika_Reference_surprised.exp3.json"
+      },
+      {
+        "Name": "平静",
+        "File": "Mika_Reference_calm.exp3.json"
+      },
+      {
+        "Name": "开心",
+        "File": "Mika_Reference_happy.exp3.json"
+      },
+      {
+        "Name": "不悦",
+        "File": "Mika_Reference_annoyed.exp3.json"
+      },
+      {
+        "Name": "张嘴",
+        "File": "Mika_Reference_mouth-open.exp3.json"
+      },
+      {
+        "Name": "眨单眼",
+        "File": "Mika_Reference_wink.exp3.json"
+      },
+      {
+        "Name": "开口笑",
+        "File": "Mika_Reference_laugh.exp3.json"
+      }
+    ]
+  },
+  "Groups": [
+    {
+      "Target": "Parameter",
+      "Name": "EyeBlink",
+      "Ids": [
+        "ParamEyeLOpen",
+        "ParamEyeROpen"
+      ]
+    },
+    {
+      "Target": "Parameter",
+      "Name": "LipSync",
+      "Ids": [
+        "ParamMouthOpenY"
+      ]
+    }
+  ]
+}

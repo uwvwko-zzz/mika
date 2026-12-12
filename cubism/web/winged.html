@@ -1,0 +1,52 @@
+﻿<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mika · 羽翼模型</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100dvh; color: #35284f; background: #f5effb; font: 14px system-ui, sans-serif; }
+    header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 14px; background: #fffc; }
+    h1 { font-size: 16px; margin: 0 8px 0 0; }
+    button, a { color: #443369; }
+    button { font: inherit; padding: 5px 11px; border: 1px solid #b9a9d4; border-radius: 7px; background: #fff; cursor: pointer; }
+    button:disabled { opacity: .45; cursor: default; }
+    #stage { overflow: hidden; touch-action: none; background: radial-gradient(ellipse, #fff 5%, #f2eafa 85%); }
+    canvas { display: block; }
+    #models { display: inline-flex; flex-wrap: wrap; gap: 10px; }
+    #models [aria-current=page] { font-weight: 600; text-decoration: none; }
+    #status { margin: 0; }
+    body[data-desktop-pet] { grid-template-rows: minmax(0, 1fr); background: transparent; }
+    body[data-desktop-pet] header { display: none; }
+    body[data-desktop-pet] #stage { background: transparent; -webkit-app-region: drag; app-region: drag; }
+  </style>
+</head>
+<body data-model="winged">
+  <header>
+    <h1>Mika · 羽翼模型</h1>
+    <label for="expression">表情</label>
+    <select id="expression" disabled></select>
+    <button id="blink" disabled>眨眼</button>
+    <button id="talk" disabled>说话演示</button>
+    <button id="turn" disabled>转头</button>
+    <button id="gaze" disabled>眼球跟随</button>
+    <button id="wind" disabled>羽翼摆动</button>
+    <button id="fabric" disabled hidden>发梢、丝带和裙摆</button>
+    <button id="breath" disabled>待机呼吸</button>
+    <button id="all" disabled>全部演示</button>
+    <button id="view" disabled>脸部特写</button>
+    <nav id="models"><a href="winged.html" data-model="winged">Mika</a></nav>
+    
+    <p id="status" role="status">正在加载 Cubism 模型…</p>
+  </header>
+  <main id="stage" aria-label="Live2D 角色，移动鼠标或手指让角色跟随"></main>
+  <script src="vendor/live2dcubismcore.min.js"></script>
+  <script src="vendor/pixi.min.js"></script>
+  <script src="vendor/cubism4.min.js"></script>
+  <script src="viewer.js?v=wing-live-drag-20261208"></script>
+</body>
+</html>
+
+
+

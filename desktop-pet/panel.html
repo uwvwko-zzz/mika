@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'unsafe-inline'; connect-src 'none'">
+<title>Mika 控制面板</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;display:grid;grid-template-columns:166px 1fr;height:100vh;font:14px/1.6 "Microsoft YaHei UI",sans-serif;color:#302744;background:#fcfbff}
+nav{background:linear-gradient(160deg,#eee8fc,#f6f1fb);padding:30px 14px;display:flex;flex-direction:column;gap:7px;border-right:1px solid #e8e1f4}
+nav strong{font:italic bold 30px Georgia;color:#644297;margin:0 10px 26px}
+nav button{background:transparent;text-align:left;border:0;padding:11px 15px}
+nav button.active{background:white;color:#644297;font-weight:bold;box-shadow:0 2px 8px #42217a0d}
+nav small{margin:auto 8px 0;overflow-wrap:anywhere}
+main{min-width:0;overflow:auto;padding:26px clamp(20px,4vw,44px)}
+header,.row{display:flex;align-items:center;gap:10px}
+header{margin-bottom:20px}
+h1{font-size:23px;margin:0 auto 0 0}
+small,p,summary{color:#716880}
+button,input,select,textarea{font:inherit;color:inherit;border:1px solid #ddd6eb;background:white;border-radius:9px;padding:8px 12px;min-width:0}
+button{cursor:pointer;white-space:nowrap}
+button:hover{background:#ece5fb}
+button.primary{background:#724ab1;color:white;border-color:#724ab1}
+button:disabled{opacity:.55}
+input,select,textarea{width:100%;accent-color:#724ab1}
+input[type=checkbox]{width:auto}
+textarea{resize:vertical}
+label{display:block;margin:16px 0 5px;font-weight:600}
+article,details{background:white;border:1px solid #e6e0ef;border-radius:13px;margin:12px 0;padding:14px 17px;overflow-wrap:anywhere}
+summary{cursor:pointer;font-weight:600}
+pre{white-space:pre-wrap;font:inherit;overflow-wrap:anywhere}
+#stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+#stats article{margin:0}
+meter{width:100%;display:block;margin-top:7px}
+meter::-webkit-meter-optimum-value{background:#9474ca}
+#notice{color:#7040a9;overflow-wrap:anywhere;position:sticky;top:0;background:#fcfbff}
+#notice:not(:empty){padding:8px 0}
+#facts textarea{margin-top:7px}
+#persona footer{position:sticky;bottom:0;padding:15px 0;background:#fcfbff}
+#persona textarea{line-height:1.75}
+#persona footer small{margin-right:auto}
+#facts small{margin-right:auto}
+.danger{color:#a0415c}
+nav{overflow:auto}
+nav strong{margin-bottom:12px}
+#portrait{display:grid;grid-template-columns:1fr 39%;align-items:center;background:radial-gradient(circle at 80% 45%,white,transparent 40%),linear-gradient(120deg,#f1eaff,#fcecf8);border-radius:22px;padding:12px 0 12px 24px;overflow:hidden}
+#portrait img{height:225px;width:100%;object-fit:contain}
+#portrait h2{margin:6px 0;font-size:26px}
+#totals{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+#totals b{display:block;font-size:19px}
+#journalText{line-height:2;min-height:160px;font-size:16px}
+#system small{display:block;overflow-wrap:anywhere}
+#system label{margin:12px 0}
+</style>
+<nav><strong>Mika</strong>
+  <button data-tab="home">首页概览</button>
+  <button data-tab="diary">陪伴日记</button>
+  <button data-tab="memory">记忆与心情</button>
+  <button data-tab="persona">人格管理</button>
+  <button data-tab="context">上下文预览</button>
+  <button data-tab="api">模型与 API</button>
+  <button data-tab="initiative">主动聊天</button>
+  <button data-tab="system">系统设置</button>
+  <small id="current"></small>
+</nav>
+<main>
+<header><h1 id="title"></h1><button id="refresh">刷新</button></header>
+<div id="notice" role="status"></div>
+<section id="home" hidden>
+  <div id="portrait"><div>
+    <small id="date"></small><h2 id="moodTitle"></h2>
+    <p id="bond"></p><button class="primary" id="readToday">查看今日日记</button>
+  </div><img id="avatar" alt="Mika 当前画面"></div>
+  <div id="totals"></div>
+  <article><strong>今天的陪伴</strong><p id="activity"></p><small id="lastEvent"></small></article>
+</section>
+<section id="diary" hidden>
+  <div class="row"><select id="days" aria-label="日记日期"></select><button id="write" class="primary">生成日记</button></div>
+  <article><small id="journalMeta"></small><pre id="journalText"></pre></article>
+  <small>按本机日期记录。AI 写日记会将当天统计和最近 16 条对话片段发给当前模型。清空聊天不会删除已写好的日记。</small>
+</section>
+<section id="system" hidden>
+  <article><strong>启动与窗口</strong>
+    <label><input type="checkbox" id="startup"> 登录 Windows 时启动 Mika</label>
+    <label><input type="checkbox" id="remember"> 记住屏幕位置和缩放比例</label>
+    <label><input type="checkbox" id="pinned"> 始终置顶</label>
+  </article>
+  <article><strong>运行与记录</strong>
+    <label><input type="checkbox" id="eco"> 空闲时降低帧率</label>
+    <small>互动 60 帧，待机 30 帧，睡眠 12 帧。以上为每秒帧数上限。</small>
+    <label><input type="checkbox" id="diaryAuto"> 每晚 22 点自动写日记</label>
+    <small>错过时启动后补写。使用 WorkBuddy 会把当天的对话片段转发至云端。</small>
+    <label><input type="checkbox" id="backups"> 每天自动备份一次</label>
+    <small id="folderPath"></small>
+    <p class="row"><button id="backup">立即备份</button><button id="folder">打开备份目录</button></p>
+  </article>
+  <button id="saveSystem" class="primary">保存系统设置</button>
+</section>
+<section id="memory" hidden>
+  <div id="stats"></div>
+  <p id="last"></p>
+  <h3 id="count">长期记忆</h3>
+  <div class="row"><input type="search" id="search" placeholder="搜索内容或分类"><button id="add">添加记忆</button></div>
+  <div id="facts"></div>
+  <small>修改长期记忆后，原聊天记录仍可能出现在最近 10 轮对话中。</small>
+</section>
+<section id="persona" hidden>
+  <p>保存后，下一次聊天和主动发言都会使用新设定。默认人格为圣园未花。</p>
+  <div id="traits"></div>
+  <footer class="row"><small id="personaState"></small><button id="restore">载入默认值</button><button class="primary" id="applyPersona">保存人格</button></footer>
+</section>
+<section id="context" hidden>
+  <div class="row"><input id="query" placeholder="输入一句话，查看会带上哪些记忆"><button id="preview" class="primary">本地预览</button></div>
+  <p id="summary"></p>
+  <div id="messages"></div>
+</section>
+<section id="api" hidden>
+  <label for="provider">服务</label>
+  <select id="provider"><option value="http://127.0.0.1:7863/v1">WorkBuddy · wb2api</option><option value="http://127.0.0.1:11434/v1">Ollama</option><option value="http://127.0.0.1:1234/v1">LM Studio</option><option value="">自定义本机接口</option></select>
+  <label for="base">API 基础地址</label>
+  <input id="base" spellcheck="false" placeholder="http://127.0.0.1:端口/v1">
+  <small id="hint"></small>
+  <label for="models">可用模型</label>
+  <div class="row"><select id="models"><option value="">请读取模型列表</option></select><button id="discover">读取模型</button></div>
+  <label for="model">模型 ID</label>
+  <input id="model" placeholder="从上方选择或手动输入" spellcheck="false">
+  <label><input type="checkbox" id="voice"> 使用本机中文语音朗读回复</label>
+  <p><button class="primary" id="save">保存并应用</button></p>
+</section>
+<section id="initiative" hidden>
+  <form id="scheduleForm">
+    <label><input type="checkbox" name="enabled"> 允许 Mika 主动聊天</label>
+    <small id="daily"></small>
+    <p>开启后会在后台调用所选模型。使用 WorkBuddy 时，近期对话及启用的记忆会经代理转发至云端。</p>
+    <article>
+      <div class="row">
+        <label>最短间隔（分钟）<input type="number" name="min" min="1" max="1440" required></label>
+        <label>最长间隔（分钟）<input type="number" name="max" min="1" max="1440" required></label>
+      </div>
+      <div class="row">
+        <label>冷却时间（分钟）<input type="number" name="cooldown" min="1" max="1440" required></label>
+        <label>每天最多发言（次）<input type="number" name="limit" min="1" max="1440" required></label>
+      </div>
+      <label><input type="checkbox" name="interaction"> 摸头、点击、拖动或醒来后偶尔搭话</label>
+      <label><input type="checkbox" name="memory"> 结合长期记忆寻找话题</label>
+      <label><input type="checkbox" name="breaks"> 连续使用电脑一小时后提醒休息</label>
+      <label><input type="checkbox" name="voice"> 用本机中文语音朗读气泡</label>
+    </article>
+    <article>
+      <label><input type="checkbox" name="fullscreen"> 全屏游戏或演示时免打扰</label>
+      <label><input type="checkbox" name="sleep"> Mika 睡觉时免打扰</label>
+      <label><input type="checkbox" name="quiet"> 夜间静音</label>
+      <div class="row"><input type="time" name="start" required aria-label="静音开始">至<input type="time" name="end" required aria-label="静音结束"></div>
+    </article>
+    <button class="primary">保存主动聊天设置</button>
+  </form>
+</section>
+</main>
+<script src="panel.js"></script>
+</html>

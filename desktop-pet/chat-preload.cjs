@@ -1,0 +1,26 @@
+const { contextBridge, ipcRenderer } = require('electron');
+
+contextBridge.exposeInMainWorld('mika', {
+  home: () => ipcRenderer.invoke('mika:chat', 'home'),
+  diary: day => ipcRenderer.invoke('mika:chat', 'diary', day),
+  writeDiary: day => ipcRenderer.invoke('mika:chat', 'writeDiary', day),
+  system: data => ipcRenderer.invoke('mika:chat', 'system', data),
+  backup: () => ipcRenderer.invoke('mika:chat', 'backup'),
+  folder: () => ipcRenderer.invoke('mika:chat', 'folder'),
+  persona: () => ipcRenderer.invoke('mika:chat', 'persona'),
+  savePersona: value => ipcRenderer.invoke('mika:chat', 'savePersona', value),
+  onPartial: listener => { ipcRenderer.on('mika:partial', (_, text) => listener(text)); },
+  schedule: value => ipcRenderer.invoke('mika:chat', 'schedule', value),
+  onGreeting: listener => { ipcRenderer.on('mika:greeting', (_, text) => listener(text)); },
+  panel: () => ipcRenderer.invoke('mika:chat', 'panel'),
+  context: text => ipcRenderer.invoke('mika:chat', 'context', text),
+  onSettings: listener => { ipcRenderer.on('mika:settings', (_, value) => listener(value)); },
+  load: () => ipcRenderer.invoke('mika:chat', 'load'),
+  save: config => ipcRenderer.invoke('mika:chat', 'save', config),
+  models: config => ipcRenderer.invoke('mika:chat', 'models', config),
+  send: text => ipcRenderer.invoke('mika:chat', 'send', text),
+  memory: () => ipcRenderer.invoke('mika:chat', 'memory'),
+  edit: data => ipcRenderer.invoke('mika:chat', 'edit', data),
+  clear: () => ipcRenderer.invoke('mika:chat', 'clear'),
+  stop: () => ipcRenderer.invoke('mika:chat', 'stop'),
+});

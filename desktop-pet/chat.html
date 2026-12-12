@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'; connect-src 'none'">
+<title>和 Mika 聊天</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin:0; height:100vh; display:flex; flex-direction:column; background:#faf8ff; color:#302646; font:14px/1.6 "Microsoft YaHei",sans-serif }
+  header, footer, .row { display:flex; gap:8px; align-items:center }
+  header { padding:12px 16px; border-bottom:1px solid #e7e0f3 }
+  strong { font-size:19px; margin-right:auto }
+  button, input, textarea { font:inherit; border:1px solid #ddd4ed; border-radius:10px; padding:7px 11px; background:white; color:inherit; min-width:0 }
+  button { cursor:pointer; white-space:nowrap }
+  button:hover { filter:brightness(.95) }
+  button:disabled { opacity:.55; cursor:default }
+  .primary, .user { background:#7252ac; color:white; border-color:transparent }
+  input, textarea { width:100%; resize:none }
+  main { flex:1; min-height:0; overflow:auto; padding:16px }
+  article { margin:0 0 12px; padding:10px 14px; border-radius:15px; max-width:90%; width:fit-content; white-space:pre-wrap; overflow-wrap:anywhere; background:#eee8fa }
+  .user { margin-left:auto }
+  footer { padding:10px 14px 14px; align-items:flex-end }
+  #status { padding:0 16px; color:#69567f; font-size:12px; overflow-wrap:anywhere }
+  dialog { width:92%; color:inherit; border:0; border-radius:16px; padding:20px }
+  dialog::backdrop { background:#25173e55 }
+  label { display:block; margin:12px 0 4px }
+  small { color:#68567f }
+  #notice { min-height:24px; color:#834681; overflow-wrap:anywhere }
+  .actions { justify-content:flex-end }
+  header { gap:5px; padding:10px }
+  header button { padding:6px 8px }
+  input[type=checkbox] { width:auto }
+  #facts .row { margin:8px 0 }
+  #mood { color:#7252ac; line-height:2 }
+  #memory { max-height:90vh; overflow:auto }
+</style>
+<header><strong>Mika</strong><button id="memoryButton">记忆</button><button id="clear">清空对话</button><button id="settings">设置</button><button id="panel">面板</button></header>
+<dialog id="memory">
+  <div class="row"><strong>记忆与心情</strong><button id="closeMemory">关闭</button></div>
+  <p id="mood"></p>
+  <small>长期记忆与聊天记录分别保存。删除记忆后，原对话仍可能出现在最近 10 轮上下文中。</small>
+  <div class="row"><input id="newFact" maxlength="220" placeholder="让 Mika 记住…"><button id="add">添加</button></div>
+  <div id="feedback" role="status"></div>
+  <div id="facts"></div>
+</dialog>
+<main id="log" role="log"></main>
+<div id="status" role="status"></div>
+<footer><textarea id="input" rows="2" placeholder="和 Mika 说点什么…&#10;Enter 发送，Shift + Enter 换行"></textarea><button class="primary" id="send">发送</button></footer>
+<dialog id="config">
+  <strong>AI 设置</strong>
+  <label for="base">OpenAI 兼容服务地址</label>
+  <input id="base" spellcheck="false">
+  <small>WorkBuddy 代理为 http://127.0.0.1:7863/v1，自动读取本机密钥。也可填写本地模型地址。</small>
+  <label for="model">模型名称</label>
+  <div class="row"><input id="model" list="models" placeholder="填写或选择模型"><button id="discover">读取模型</button></div>
+  <datalist id="models"></datalist>
+  <label><input id="voice" type="checkbox"> 用本机语音朗读回复</label>
+  <p id="notice" role="status"></p>
+  <div class="row actions"><button id="cancel">取消</button><button id="save" class="primary">保存</button></div>
+</dialog>
+<script src="chat.js"></script>
+</html>

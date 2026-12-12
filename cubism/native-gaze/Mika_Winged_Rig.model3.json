@@ -1,0 +1,20 @@
+{
+	"Version": 3,
+	"FileReferences": {
+		"Moc": "Mika_Winged_Rig.moc3",
+		"Textures": [
+			"Mika_Winged_Rig.4096/texture_00.png"
+		],
+		"Physics": "Mika_Winged_Rig.physics3.json",
+		"DisplayInfo": "Mika_Winged_Rig.cdi3.json"
+	},
+	"Groups": [
+		{
+			"Target": "Parameter",
+			"Name": "LipSync",
+			"Ids": [
+				"ParamMouthOpenY"
+			]
+		}
+	]
+}
