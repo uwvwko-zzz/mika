@@ -39,7 +39,7 @@ function attach(pet, scale) {
     last = time;
   }
   function remember() {
-    if (pet.isDestroyed()) return;
+    if (pet.isDestroyed() || pet.previewing) return;
     prefs.pinned = pet.isAlwaysOnTop();
     if (prefs.remember) {
       prefs.bounds = pet.getBounds();

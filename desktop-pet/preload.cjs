@@ -38,3 +38,14 @@ ipcRenderer.on('mika:tap', (_, x, y) => {
   document.dispatchEvent(new CustomEvent('mika-tap', { detail: { x, y } }));
 });
 
+ipcRenderer.on('mika:preview', (_, preview) => {
+  const stage = document.getElementById('stage');
+  if (!stage) return;
+  const style = stage.style;
+  style.transformOrigin = 'top left';
+  style.width = preview ? preview.width + 'px' : '';
+  style.height = preview ? preview.height + 'px' : '';
+  style.transform = preview
+    ? 'translate(' + preview.x + 'px,' + preview.y + 'px) scale(' + preview.scale + ')'
+    : '';
+});
