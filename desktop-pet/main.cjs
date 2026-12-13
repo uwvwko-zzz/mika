@@ -1,6 +1,5 @@
 const { app, BrowserWindow, Menu, screen, ipcMain, Tray, nativeImage, globalShortcut } = require('electron');
 const { createServer } = require('node:http');
-const { spawn } = require('node:child_process');
 const { createReadStream, statSync, mkdirSync } = require('node:fs');
 const path = require('node:path');
 // Configure paths before system.cjs reads preferences and Electron acquires its lock.
@@ -52,7 +51,6 @@ const actions = [
   ['待机呼吸', 'breath'], ['全部演示', 'all'],
 ];
 let window;
-let dragHelper;
 let sizePanel;
 let basePetHeight;
 let petScale = 100;
@@ -69,7 +67,6 @@ function togglePassThrough() {
   window.setIgnoreMouseEvents(passThrough);
   if (passThrough) {
     window.webContents.send('mika:cursor', null);
-    window.webContents.send('mika:drag-motion', 0, false);
   }
   updateTray();
 }
@@ -217,48 +214,17 @@ async function popup() {
   menu.popup({ window: pet });
 }
 
-function startMouseHelper(pet, hwnd, delay = 1000) {
-  if (pet.isDestroyed()) return;
-  const started = Date.now();
-  const script = path.join(__dirname, 'native-drag.ps1');
-  const helper = spawn('powershell.exe', ['-NoProfile', '-NonInteractive',
-    '-ExecutionPolicy', 'Bypass', '-File', script], { windowsHide: true });
-  helper.on('error', console.error);
-  helper.stdin.on('error', console.error);
-  let helperOutput = '';
-  helper.stdout.setEncoding('utf8');
-  helper.stdout.on('data', chunk => {
-    helperOutput += chunk;
-    const lines = helperOutput.split('\n');
-    helperOutput = lines.pop();
-    for (const line of lines) {
-      const message = line.trim();
-      if (message.startsWith('display ')) {
-        if (window) window.notificationState = Number(message.slice(8));
-        continue;
-      }
-      if (passThrough) continue;
-      if (message === 'menu') void popup();
-      const tap = /^tap (\d+) (\d+) (\d+) (\d+)$/.exec(message);
-      if (tap && window && !window.isDestroyed()) {
-        const [, x, y, width, height] = tap.map(Number);
-        if (width && height) window.webContents.send('mika:tap', x / width, y / height);
-      }
-      const drag = /^(move|drag) (-?\d+)$/.exec(message);
-      if (drag && window && !window.isDestroyed()) {
-        window.webContents.send('mika:drag-motion', Number(drag[2]), drag[1] === 'move');
-      }
+// Renderer-driven drag: the pet window is moved with setPosition in response
+// to pointer deltas reported by the page. No global mouse hook is involved.
+function bindDrag(pet) {
+  ipcMain.on('mika:drag', (event, dx, dy, phase) => {
+    if (pet.isDestroyed() || event.sender !== pet.webContents) return;
+    if (phase === 'move') {
+      if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
+      const { x, y } = pet.getBounds();
+      pet.setPosition(Math.round(x + dx), Math.round(y + dy));
     }
   });
-  helper.stderr.on('data', data => console.error(String(data)));
-  dragHelper = helper;
-  helper.once('close', () => {
-    if (pet.isDestroyed() || helper !== dragHelper) return;
-    pet.webContents.send('mika:drag-motion', 0, false);
-    const retry = Date.now() - started > 30000 ? 1000 : Math.min(delay * 2, 30000);
-    setTimeout(() => startMouseHelper(pet, hwnd, retry), delay);
-  });
-  helper.stdin.write(String(hwnd) + '\n');
 }
 
 function createWindow(port) {
@@ -280,6 +246,7 @@ function createWindow(port) {
   });
   const pet = window;
   let previous;
+  bindDrag(pet);
   pet.brain = require('../ai/core.cjs')(path.join(app.getPath('userData'), 'mika.db'));
   pet.system = system.attach(pet, () => petScale);
   openChat.bindPet(pet);
@@ -308,9 +275,6 @@ function createWindow(port) {
     pet.webContents.send('mika:cursor', inside ? { x, y } : null);
   }, 33);
   window.once('ready-to-show', () => {
-    const handle = window.getNativeWindowHandle();
-    const hwnd = handle.length === 8 ? handle.readBigUInt64LE() : BigInt(handle.readUInt32LE());
-    startMouseHelper(pet, hwnd);
     const face = nativeImage.createFromPath(path.join(root, 'native-gaze', 'Face_Original.png'));
     const icon = face.isEmpty() ? nativeImage.createFromPath(process.execPath) : face.resize({ width: 32, height: 32 });
     tray = new Tray(icon);
@@ -341,7 +305,6 @@ if (!app.requestSingleInstanceLock()) {
   app.on('will-quit', () => {
     globalShortcut.unregister(toggleKey);
     tray?.destroy();
-    dragHelper?.stdin.end();
     server.close();
   });
 }

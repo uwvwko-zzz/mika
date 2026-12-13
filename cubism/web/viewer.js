@@ -306,6 +306,61 @@
         report(reaction);
       });
       stage.style.position = 'relative';
+      // Renderer-driven window drag. Pointer deltas are reported to the main
+      // process which moves the BrowserWindow via setPosition. No global
+      // mouse hook and no -webkit-app-region:drag are used, so the system
+      // cursor stays responsive and the animation follows in real time.
+      let pointerId = null;
+      let dragX = 0, dragY = 0;
+      let travelled = 0;
+      const finishDrag = () => {
+        if (pointerId === null) return;
+        try { stage.releasePointerCapture(pointerId); } catch {}
+        pointerId = null;
+        window.mikaDrag?.move(0, 0, 'end');
+        document.dispatchEvent(new CustomEvent('mika-drag-motion', {
+          detail: { delta: dragX, moving: false },
+        }));
+        if (travelled < 4) {
+          const bounds = stage.getBoundingClientRect();
+          document.dispatchEvent(new CustomEvent('mika-tap', {
+            detail: {
+              x: (dragScreenX - bounds.left) / bounds.width,
+              y: (dragScreenY - bounds.top) / bounds.height,
+            },
+          }));
+        }
+      };
+      let dragScreenX = 0, dragScreenY = 0;
+      stage.addEventListener('pointerdown', event => {
+        if (event.button !== 0 || pointerId !== null) return;
+        pointerId = event.pointerId;
+        dragScreenX = event.screenX;
+        dragScreenY = event.screenY;
+        dragX = dragY = 0;
+        travelled = 0;
+        try { stage.setPointerCapture(pointerId); } catch {}
+        event.preventDefault();
+      });
+      stage.addEventListener('pointermove', event => {
+        if (event.pointerId !== pointerId || event.isTrusted === false) return;
+        const dx = event.movementX || 0;
+        const dy = event.movementY || 0;
+        dragScreenX = event.screenX;
+        dragScreenY = event.screenY;
+        dragX = dx;
+        dragY = dy;
+        travelled += Math.abs(dx) + Math.abs(dy);
+        if (travelled >= 4) {
+          window.mikaDrag?.move(dx, dy, 'move');
+          document.dispatchEvent(new CustomEvent('mika-drag-motion', {
+            detail: { delta: dx, moving: true },
+          }));
+        }
+        event.preventDefault();
+      });
+      stage.addEventListener('pointerup', finishDrag);
+      stage.addEventListener('pointercancel', finishDrag);
       picker.addEventListener('change', () => clearTimeout(expressionTimer));
       document.addEventListener('mika-reply', event => {
         const { expression, action } = event.detail;

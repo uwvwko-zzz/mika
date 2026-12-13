@@ -1,4 +1,7 @@
-const { ipcRenderer } = require('electron');
+const { ipcRenderer, contextBridge } = require('electron');
+contextBridge.exposeInMainWorld('mikaDrag', {
+  move(dx, dy, phase) { ipcRenderer.send('mika:drag', dx, dy, phase); },
+});
 ipcRenderer.on('mika:eco', (_, enabled) => {
   document.body.dataset.eco = String(enabled);
 });
