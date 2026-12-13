@@ -105,51 +105,28 @@ function showSizePanel(pet) {
     webPreferences: { preload: path.join(__dirname, 'size-panel.cjs') },
   });
   sizePanel = panel;
-  let preview;
-  function finishPreview() {
-    if (!preview || pet.isDestroyed()) return;
-    const { target } = preview;
-    preview = undefined;
-    pet.setBounds(target);
-    pet.previewing = false;
-    pet.system.remember();
-    pet.webContents.send('mika:preview', null);
-  }
-
+  // Resize the window directly on every slider step. The old approach grew
+  // the window to 200% and used a CSS transform for preview, but the synchronous
+  // setBounds landed one frame before the async transform, causing a visible
+  // jump on the first step. Direct setBounds keeps size and content in sync.
   const onSize = (event, value, commit) => {
     if (event.sender !== panel.webContents || !Number.isInteger(value) || value < 50 || value > 200) return;
     if (pet.isDestroyed()) return;
-    if (!preview && value === petScale) return;
-    if (!preview) {
-      const origin = pet.getBounds();
-      const work = screen.getDisplayMatching(origin).workArea;
-      const fit = percent => {
-        const height = Math.min(Math.round(basePetHeight * percent / 100), work.height, Math.floor(work.width / .59));
-        const width = Math.round(height * .59);
-        return {
-          width, height,
-          x: clamp(Math.round(origin.x + (origin.width - width) / 2), work.x, work.x + work.width - width),
-          y: clamp(origin.y + origin.height - height, work.y, work.y + work.height - height),
-        };
-      };
-      preview = { origin, fit, outer: fit(200), target: origin };
-      pet.previewing = true;
-      if (!commit) pet.setBounds(preview.outer);
-    }
-    const { origin, outer, fit } = preview;
-    const target = fit(value);
-    preview.target = target;
+    if (value === petScale && !commit) return;
+    const bounds = pet.getBounds();
+    const work = screen.getDisplayMatching(bounds).workArea;
+    const height = Math.min(Math.round(basePetHeight * value / 100), work.height, Math.floor(work.width / .59));
+    const width = Math.round(height * .59);
     petScale = value;
-    if (commit) return finishPreview();
-    pet.webContents.send('mika:preview', {
-      width: origin.width, height: origin.height,
-      x: target.x - outer.x, y: target.y - outer.y,
-      scale: target.height / origin.height,
+    pet.setBounds({
+      width, height,
+      x: clamp(Math.round(bounds.x + (bounds.width - width) / 2), work.x, work.x + work.width - width),
+      y: clamp(bounds.y + bounds.height - height, work.y, work.y + work.height - height),
     });
+    if (commit) pet.system.remember();
   };
   ipcMain.on('mika:size', onSize);
   panel.on('closed', () => {
-    finishPreview();
     ipcMain.removeListener('mika:size', onSize);
     sizePanel = undefined;
   });
