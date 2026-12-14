@@ -40,6 +40,17 @@ meter::-webkit-meter-optimum-value{background:#9474ca}
 #persona footer small{margin-right:auto}
 #facts small{margin-right:auto}
 .danger{color:#a0415c}
+nav button{padding:8px 13px}
+.metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
+.metrics article{padding:12px;margin:0}
+.metrics b{display:block;font-size:19px;overflow-wrap:anywhere}
+#shot{width:100%;max-height:340px;object-fit:contain;margin:10px 0;border-radius:9px}
+#analysisText{background:#f2edfc;border-radius:10px;padding:12px}
+#analysisText:empty{display:none}
+table{width:100%;border-collapse:collapse;font-size:13px}
+td,th{text-align:left;padding:10px 5px;border-bottom:1px solid #ece7f6;overflow-wrap:anywhere}
+progress{width:100%;accent-color:#8160bf}
+#program{overflow-wrap:anywhere}
 nav{overflow:auto}
 nav strong{margin-bottom:12px}
 #portrait{display:grid;grid-template-columns:1fr 39%;align-items:center;background:radial-gradient(circle at 80% 45%,white,transparent 40%),linear-gradient(120deg,#f1eaff,#fcecf8);border-radius:22px;padding:12px 0 12px 24px;overflow:hidden}
@@ -53,6 +64,10 @@ nav strong{margin-bottom:12px}
 </style>
 <nav><strong>Mika</strong>
   <button data-tab="home">首页概览</button>
+  <button data-tab="desktop">桌面感知</button>
+  <button data-tab="vision">屏幕理解</button>
+  <button data-tab="metrics">API 监控</button>
+  <button data-tab="history">聊天搜索</button>
   <button data-tab="diary">陪伴日记</button>
   <button data-tab="memory">记忆与心情</button>
   <button data-tab="persona">人格管理</button>
@@ -73,7 +88,38 @@ nav strong{margin-bottom:12px}
   <div id="totals"></div>
   <article><strong>今天的陪伴</strong><p id="activity"></p><small id="lastEvent"></small></article>
 </section>
+<section id="desktop" hidden>
+  <div class="metrics" id="loads"></div>
+  <article><strong id="program"></strong><p id="presence"></p>
+    <label><input type="checkbox" id="foreground"> 识别前台应用并统计分类时长</label>
+    <small>只在本机读取进程名，按类别累计活跃时间。切回面板时显示上一个应用。</small>
+    <label><input type="checkbox" id="shareCategory"> 聊天和主动搭话时提供最近的应用类别</label>
+    <small>例如「编程」「设计创作」。使用云端模型时，所选类别会随对话发送。</small>
+    <p><button id="saveAwareness" class="primary">应用设置</button></p>
+  </article>
+  <h3>今日使用分布</h3><div id="usage"></div>
+</section>
+<section id="vision" hidden>
+  <div class="row"><select id="displays" aria-label="选择屏幕"></select><button id="take">截取预览</button></div>
+  <p>请先将面板移出目标区域。确认后才会发送这张截图和问题，需要支持图片的模型。</p>
+  <img id="shot" hidden alt="待发送的屏幕截图">
+  <textarea id="question" rows="2" placeholder="请帮我看看这段报错该怎么解决"></textarea>
+  <p id="destination"></p>
+  <div class="row"><button class="primary" id="askScreen" disabled>确认发送截图</button><button id="discard">清除截图</button></div>
+  <pre id="analysisText" role="status"></pre>
+</section>
+<section id="metrics" hidden>
+  <div class="metrics" id="numbers"></div>
+  <p id="coverage"></p>
+  <h3>最近 50 次请求</h3>
+  <table><thead><tr><th>时间</th><th>用途</th><th>模型</th><th>耗时</th><th>Token</th><th>状态</th></tr></thead><tbody id="requests"></tbody></table>
+</section>
+<section id="history" hidden>
+  <form id="findForm" class="row"><input type="search" id="keyword" placeholder="搜索老师或未花说过的话"><button class="primary">搜索</button></form>
+  <p id="found"></p><div id="matches"></div>
+</section>
 <section id="diary" hidden>
+  <p><button id="exportDiary">导出为 Markdown</button></p>
   <div class="row"><select id="days" aria-label="日记日期"></select><button id="write" class="primary">生成日记</button></div>
   <article><small id="journalMeta"></small><pre id="journalText"></pre></article>
   <small>按本机日期记录。AI 写日记会将当天统计和最近 16 条对话片段发给当前模型。清空聊天不会删除已写好的日记。</small>
@@ -140,7 +186,10 @@ nav strong{margin-bottom:12px}
         <label>冷却时间（分钟）<input type="number" name="cooldown" min="1" max="1440" required></label>
         <label>每天最多发言（次）<input type="number" name="limit" min="1" max="1440" required></label>
       </div>
-      <label><input type="checkbox" name="interaction"> 摸头、点击、拖动或醒来后偶尔搭话</label>
+      <label><input type="checkbox" name="clickTalk"> 点击角色时用 AI 生成短句</label>
+      <label><input type="checkbox" name="clickVoice"> 用本机中文语音朗读点击台词</label>
+      <small>使用当前 API，发送人格、点击部位、心情和上句台词。连点合并，独立于主动聊天次数限制，遵守免打扰设置。</small>
+      <label><input type="checkbox" name="interaction"> 抚摸、拖动或醒来后偶尔主动搭话</label>
       <label><input type="checkbox" name="memory"> 结合长期记忆寻找话题</label>
       <label><input type="checkbox" name="breaks"> 连续使用电脑一小时后提醒休息</label>
       <label><input type="checkbox" name="voice"> 用本机中文语音朗读气泡</label>

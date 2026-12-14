@@ -180,6 +180,7 @@ $('save').onclick = async () => {
 };
 
 async function show(tab) {
+  if (active === 'vision' && tab !== active) clearShot();
   active = tab;
   $('notice').textContent = '';
   for (const button of tabs) {
@@ -190,6 +191,9 @@ async function show(tab) {
   }
   document.querySelector('main').scrollTop = 0;
   if (tab === 'home') return home();
+  if (tab === 'desktop' || tab === 'vision') return renderDesktop(await mika.desktop(), true);
+  if (tab === 'metrics') return renderMetrics();
+  if (tab === 'history') return findMessages();
   if (tab === 'diary') return diary();
   if (tab === 'system') return fillSystem(await mika.system());
   if (tab === 'context') return preview();
@@ -235,6 +239,119 @@ function duration(seconds) {
   return minutes >= 60 ? Math.floor(minutes/60) + '时 ' + minutes%60 + '分' : minutes + ' 分钟';
 }
 
+function cards(id, values) {
+  const container = $(id);
+  container.replaceChildren();
+  for (const [label,value] of values) {
+    const card = document.createElement('article');
+    card.append(node('small',label),node('b',value));
+    container.append(card);
+  }
+}
+function renderDesktop(data, initial) {
+  if (initial) {
+    $('foreground').checked = data.foreground;
+    $('shareCategory').checked = data.shareCategory;
+    $('shareCategory').disabled = !data.foreground;
+    const selected = $('displays').value;
+    $('displays').replaceChildren(...data.displays.map((display,i) =>
+      new Option((i+1) + ' · ' + display.label + ' · ' + display.width + ' × ' + display.height,display.id)));
+    if (data.displays.some(d => d.id === selected)) $('displays').value = selected;
+  }
+  cards('loads',[['CPU',data.cpu+'%'],['内存',data.memory+'%'],['连续使用',duration(data.minutes*60)]]);
+  $('program').textContent = !data.foreground ? '应用感知已关闭' :
+    data.app ? data.app + ' · ' + data.category : '等待切换应用';
+  $('presence').textContent = (data.ready ? data.fullscreen ? '全屏免打扰状态' : '普通桌面' : '正在连接桌面服务') +
+    ' · ' + (data.idle >= 120 ? '空闲中' : '使用中');
+  const total = data.usage.reduce((sum,row) => sum + row.ms,0);
+  $('usage').replaceChildren();
+  if (!total) $('usage').append(node('small','尚无应用使用记录'));
+  for (const row of data.usage) {
+    const bar = document.createElement('progress');
+    bar.max = total;
+    bar.value = row.ms;
+    $('usage').append(node('div',row.category + ' · ' + (row.ms < 60000 ? '不足 1 分钟' : duration(row.ms/1000))),bar);
+  }
+}
+$('foreground').onchange = () => {
+  $('shareCategory').disabled = !$('foreground').checked;
+  if (!$('foreground').checked) $('shareCategory').checked = false;
+};
+$('saveAwareness').onclick = async () => {
+  try {
+    const data = await mika.desktop({foreground:$('foreground').checked,shareCategory:$('shareCategory').checked});
+    renderDesktop(data,true);
+    $('notice').textContent = '桌面感知设置已保存';
+  } catch (error) { report(error); }
+};
+let destination;
+function clearShot() {
+  destination = undefined;
+  $('shot').removeAttribute('src');
+  $('shot').hidden = true;
+  $('askScreen').disabled = true;
+  $('analysisText').textContent = $('destination').textContent = '';
+}
+$('discard').onclick = $('displays').onchange = clearShot;
+$('take').onclick = async () => {
+  clearShot();
+  const id = $('displays').value;
+  $('take').disabled = true;
+  try {
+    const image = await mika.capture(id);
+    const {settings} = await mika.load();
+    if (active !== 'vision' || id !== $('displays').value) return;
+    destination = settings;
+    $('destination').textContent = (settings.base.includes(':7863/') ? 'WorkBuddy 云端 · ' : settings.base + ' · ') + settings.model;
+    $('shot').src = image;
+    $('shot').hidden = false;
+    $('askScreen').disabled = false;
+  } catch (error) { report(error); }
+  finally { $('take').disabled = false; }
+};
+$('askScreen').onclick = async () => {
+  const target = destination;
+  if (!target) return;
+  $('askScreen').disabled = true;
+  $('analysisText').textContent = '正在分析…';
+  try {
+    const reply = await mika.vision({...target,image:$('shot').src,question:$('question').value.trim()});
+    if (destination === target) $('analysisText').textContent = reply;
+  } catch (error) {
+    if (destination === target) $('analysisText').textContent = error.message;
+  } finally { if (destination === target) $('askScreen').disabled = false; }
+};
+async function renderMetrics() {
+  const {daily,rows} = await mika.stats();
+  cards('numbers',[['今日请求',daily.n],['平均耗时',daily.n ? (daily.latency/1000).toFixed(2)+' 秒' : '—'],
+    ['已报告 Token',daily.tokens ?? '—']]);
+  $('coverage').textContent = '成功 ' + (daily.ok || 0) + ' 次 · ' + daily.measured + ' 次返回用量，未报告的显示为 —';
+  $('requests').replaceChildren();
+  for (const item of rows) {
+    const row = document.createElement('tr');
+    for (const value of [new Date(item.stamp).toLocaleString(),item.task,item.model,
+      (item.duration/1000).toFixed(2)+'s',item.tokens ?? '—',item.status]) row.append(node('td',value));
+    $('requests').append(row);
+  }
+}
+async function findMessages() {
+  const rows = await mika.search($('keyword').value.trim());
+  $('found').textContent = '显示 ' + rows.length + ' 条记录，最多 80 条';
+  $('matches').replaceChildren();
+  for (const row of rows) {
+    const card = node('article','');
+    card.append(node('small',row.day || '早期记录'));
+    if (row.question) card.append(node('pre','老师 · ' + row.question));
+    card.append(node('pre','Mika · ' + row.answer));
+    $('matches').append(card);
+  }
+}
+$('findForm').onsubmit = event => { event.preventDefault(); findMessages().catch(report); };
+$('exportDiary').onclick = async () => {
+  try { if (await mika.exportDiary($('days').value)) $('notice').textContent = '日记已导出'; }
+  catch (error) { report(error); }
+};
+
 async function home() {
   const {today,totals,mood,preview} = await mika.home();
   if (active !== 'home') return;
@@ -256,6 +373,7 @@ async function home() {
 }
 setInterval(() => {
   if (active === 'home' && !document.hidden && document.hasFocus()) home().catch(report);
+  if (active === 'desktop' && !document.hidden) mika.desktop().then(data => renderDesktop(data, false)).catch(report);
 }, 2500);
 $('readToday').onclick = () => show('diary').catch(report);
 

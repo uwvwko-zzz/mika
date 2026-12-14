@@ -36,6 +36,7 @@ module.exports = function memory(file) {
     db.exec('ALTER TABLE turns ADD COLUMN day TEXT');
   }
   const journal = require('./journal.cjs')(db);
+  const monitor = require('./monitor.cjs')(db,journal.today);
   const list = () => db.prepare('SELECT * FROM facts ORDER BY stamp DESC,id DESC').all();
   function history(limit) {
     return db.prepare('SELECT * FROM turns ORDER BY id DESC LIMIT ?').all(limit).reverse()
@@ -107,7 +108,7 @@ module.exports = function memory(file) {
   function saveSchedule(value) {
     db.prepare('INSERT OR REPLACE INTO state VALUES(2,?)').run(JSON.stringify(value));
   }
-  return { list, history, recall, commit, edit, saveState, saveSchedule, summaryDue, journal,
+  return { list, history, recall, commit, edit, saveState, saveSchedule, summaryDue, journal, monitor,
     backup: target => db.prepare('VACUUM INTO ?').run(target),
     persona: () => JSON.parse(db.prepare('SELECT data FROM state WHERE id=3').get()?.data || 'null'),
     savePersona: value => db.prepare('INSERT OR REPLACE INTO state VALUES(3,?)').run(JSON.stringify(value)),

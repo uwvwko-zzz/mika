@@ -1,6 +1,12 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('mika', {
+  desktop: data => ipcRenderer.invoke('mika:chat', 'desktop', data),
+  stats: () => ipcRenderer.invoke('mika:chat', 'stats'),
+  search: text => ipcRenderer.invoke('mika:chat', 'search', text),
+  capture: id => ipcRenderer.invoke('mika:chat', 'capture', id),
+  vision: data => ipcRenderer.invoke('mika:chat', 'vision', data),
+  exportDiary: day => ipcRenderer.invoke('mika:chat', 'exportDiary', day),
   home: () => ipcRenderer.invoke('mika:chat', 'home'),
   diary: day => ipcRenderer.invoke('mika:chat', 'diary', day),
   writeDiary: day => ipcRenderer.invoke('mika:chat', 'writeDiary', day),

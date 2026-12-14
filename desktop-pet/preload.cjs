@@ -2,6 +2,10 @@ const { ipcRenderer, contextBridge } = require('electron');
 contextBridge.exposeInMainWorld('mikaDrag', {
   move(dx, dy, phase) { ipcRenderer.send('mika:drag', dx, dy, phase); },
 });
+ipcRenderer.on('mika:stockings', (_, enabled) => {
+  document.body.dataset.stockings = String(enabled);
+  document.dispatchEvent(new Event('mika-stockings'));
+});
 ipcRenderer.on('mika:eco', (_, enabled) => {
   document.body.dataset.eco = String(enabled);
 });
@@ -42,10 +46,19 @@ ipcRenderer.on('mika:preview', (_, preview) => {
   const stage = document.getElementById('stage');
   if (!stage) return;
   const style = stage.style;
-  style.transformOrigin = 'top left';
-  style.width = preview ? preview.width + 'px' : '';
-  style.height = preview ? preview.height + 'px' : '';
-  style.transform = preview
-    ? 'translate(' + preview.x + 'px,' + preview.y + 'px) scale(' + preview.scale + ')'
-    : '';
+  if (!preview) {
+    style.width = '';
+    style.height = '';
+    style.transform = '';
+    style.transformOrigin = '';
+    return;
+  }
+  // Scale from the stage's bottom-centre. The window's top-left is pinned,
+  // so the character's bottom-centre stays at the exact same screen spot
+  // while growing/shrinking — no translate needed, hence no cross-process
+  // timing gap and no jump.
+  style.width = preview.width + 'px';
+  style.height = preview.height + 'px';
+  style.transformOrigin = '50% 100%';
+  style.transform = 'scale(' + preview.scale + ')';
 });

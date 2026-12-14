@@ -82,6 +82,15 @@ function attach(pet, scale) {
     return settings();
   }
   journal.add('seconds',0);
+  function sendStockings() {
+    pet.webContents.send('mika:stockings', prefs.stockings !== false);
+  }
+  function setStockings(enabled) {
+    prefs.stockings = enabled;
+    sendStockings();
+    persist();
+  }
+  pet.webContents.on('did-finish-load', sendStockings);
   pet.webContents.on('did-finish-load', () => pet.webContents.send('mika:eco',prefs.eco));
   pet.on('move', () => {
     clearTimeout(saveTimer);
@@ -98,7 +107,7 @@ function attach(pet, scale) {
   });
   remember();
   runBackup();
-  return { remember, settings, apply, backup, prefs, started,
+  return { remember, settings, apply, backup, prefs, started, setStockings,
     async openFolder() {
       fs.mkdirSync(folder,{recursive:true});
       const message = await shell.openPath(folder);

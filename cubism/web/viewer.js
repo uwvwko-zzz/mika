@@ -52,13 +52,180 @@
     character.addChild(model);
     app.stage.addChild(character);
     const limbs = new PIXI.Container();
+    const desktop = document.body.hasAttribute('data-desktop-pet');
+    const legs = [];
+    // The front lace and the long back skirt share ArtMeshTopwear. Trace
+    // the front edge only, in model coordinates, leaving the lining behind.
+    function fitUnderSkirt(texture, stockings) {
+      const canvas = document.createElement('canvas');
+      canvas.width = texture.width;
+      canvas.height = texture.height;
+      const ctx = canvas.getContext('2d');
+      const edge = new Path2D('M350 840 L374 824 Q395 836 400 830 L392 819 ' +
+        'Q401 819 408 825 Q421 830 436 825 L429 832 Q440 838 453 836 ' +
+        'L443 825 Q456 831 471 828 Q481 831 483 824 Q493 831 511 824 ' +
+        'L511 832 Q519 836 538 829 L538 821 Q550 828 563 824 ' +
+        'L557 828 Q567 835 586 831 L610 840');
+      const mask = new Path2D(edge);
+      mask.lineTo(610,canvas.height);
+      mask.lineTo(350,canvas.height);
+      mask.closePath();
+      ctx.clip(mask);
+      const source = stockings ? texture.baseTexture.resource.source : texture;
+      if (stockings) {
+        // Extend the opaque fabric under the lace, past the old cut edge.
+        ctx.drawImage(source,0,838,canvas.width,1,0,812,canvas.width,26);
+        ctx.drawImage(source,0,838,canvas.width,canvas.height-838,0,838,canvas.width,canvas.height-838);
+      } else {
+        ctx.drawImage(source,0,0);
+      }
+      ctx.globalCompositeOperation = 'source-atop';
+      ctx.strokeStyle = 'rgba(74,40,94,.34)';
+      ctx.shadowColor = 'rgba(75,36,94,.65)';
+      ctx.shadowBlur = 10;
+      ctx.shadowOffsetY = 3;
+      ctx.lineWidth = 3;
+      ctx.stroke(edge);
+      return PIXI.Texture.from(canvas);
+    }
+    // Model-space cross sections [height, outer edge, inner edge] for the
+    // screen-left leg. Mirror about x=482 for the other side.
+    function buildLegBase(texture, side) {
+      const canvas = document.createElement('canvas');
+      canvas.width = texture.width;
+      canvas.height = texture.height;
+      const ctx = canvas.getContext('2d');
+      const shoeY = 1340;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, canvas.width, shoeY);
+      ctx.clip();
+      if (side > 0) ctx.setTransform(-1, 0, 0, 1, 964, 0);
+      const sections = [[808,374,470],[850,378,467],[910,385,463],
+        [955,393,461],[1010,399,461],[1035,398,461],[1050,398,458],
+        [1090,392,450],[1130,387,448],[1180,384,446],[1240,391,441],
+        [1300,398,438],[1340,403,437],[1350,404,437]];
+      const path = new Path2D();
+      path.moveTo(374,808);
+      function contour(rows, edge) {
+        for (let i = 0; i < rows.length - 1; i++) {
+          const a = rows[i], b = rows[i+1];
+          path.quadraticCurveTo(a[edge], a[0], (a[edge]+b[edge])/2, (a[0]+b[0])/2);
+        }
+        const end = rows[rows.length-1];
+        path.lineTo(end[edge], end[0]);
+      }
+      contour(sections,1);
+      path.lineTo(437,1350);
+      contour([...sections].reverse(),2);
+      path.lineTo(374,808);
+      path.closePath();
+      ctx.fillStyle = '#fce8e4';
+      ctx.fill(path);
+      ctx.save();
+      ctx.clip(path);
+      // Follow the taper of the calf with soft edge shading.
+      for (let i=1; i<sections.length; i++) {
+        const [y0,l,r] = sections[i-1], [y1,L,R] = sections[i];
+        for (let y=y0; y<y1; y++) {
+          const f = (y-y0)/(y1-y0);
+          const g = ctx.createLinearGradient(l+(L-l)*f,0,r+(R-r)*f,0);
+          // Match the fitted arms' midtone and soft, narrow edge shadows.
+          g.addColorStop(0,'#e1babb');
+          g.addColorStop(.08,'#f7dbd8');
+          g.addColorStop(.23,'#fce8e4');
+          g.addColorStop(.42,'#fdece8');
+          g.addColorStop(.77,'#fceae6');
+          g.addColorStop(.93,'#f9dedb');
+          g.addColorStop(1,'#e9babb');
+          ctx.fillStyle = g;
+          ctx.fillRect(370,y,105,1);
+        }
+      }
+      const shadow = ctx.createLinearGradient(0,824,0,1340);
+      for (const [at,alpha] of [[0,.26],[.06,.09],[.17,0],[.35,0],[.42,.06],[.5,0],[1,0]]) {
+        shadow.addColorStop(at,'rgba(179,109,121,'+alpha+')');
+      }
+      ctx.fillStyle = shadow;
+      ctx.fillRect(370,808,105,532);
+      const ankle = ctx.createLinearGradient(0,1260,0,shoeY);
+      ankle.addColorStop(0,'rgba(243,231,232,0)');
+      ankle.addColorStop(1,'#f3e4e5');
+      ctx.fillStyle = ankle;
+      ctx.fillRect(370,1260,105,80);
+      ctx.restore();
+      ctx.strokeStyle = '#905e72';
+      ctx.lineWidth = 1.6;
+      ctx.stroke(path);
+      ctx.restore();
+      // Reuse the original footwear region at its exact model coordinates.
+      const h = canvas.height - shoeY;
+      ctx.drawImage(texture.baseTexture.resource.source,0,shoeY,canvas.width,h,0,shoeY,canvas.width,h);
+      return canvas;
+    }
+    function updateStockings() {
+      const visible = document.body.dataset.stockings !== 'false';
+      for (const leg of legs) {
+        if (!visible && !leg.base) leg.base = fitUnderSkirt(buildLegBase(leg.source, leg.side), false);
+      }
+      for (const leg of legs) {
+        // Both textures share UVs. Keep the live mesh and its spring state.
+        leg.mesh.shader.texture = visible ? leg.original : leg.base;
+      }
+    }
+    function makeLeg(texture, side) {
+      const source = texture;
+      texture = fitUnderSkirt(source, true);
+      // Full-canvas artwork. Pin the stocking tops and bend below the skirt.
+      const mesh = new PIXI.SimplePlane(texture, 2, 65);
+      const buffer = mesh.geometry.getBuffer('aVertexPosition');
+      const rest = buffer.data.slice();
+      legs.push({ side, buffer, rest, mesh, source, original: texture,
+        offset: 0, speed: 0, thighOffset: 0, thighSpeed: 0 });
+      return mesh;
+    }
+    function moveLegs(t, dt, held, flight, lean, sleep) {
+      const phase = t * 1.45;
+      for (const leg of legs) {
+        const { side, buffer, rest } = leg;
+        const shift = (1 - sleep) * (1 - held) * Math.sin(phase + side * 0.22);
+        const follow = -32 * lean + 12 * held * Math.sin(t * 5);
+        const spread = 12 * Math.max(0, side * shift) ** 2 +
+          held * (14 + 8 * Math.sin(t * 6 + side)) + 16 * flight;
+        const target = 9 * shift + follow + side * spread;
+        // The thigh leads the slower foot spring. Limit knee travel on fast drags.
+        const kneeTarget = 18 * Math.tanh(target / 32);
+        leg.thighSpeed += (196 * (kneeTarget - leg.thighOffset) - 24 * leg.thighSpeed) * dt;
+        leg.thighOffset += leg.thighSpeed * dt;
+        leg.speed += (64 * (target - leg.offset) - 11 * leg.speed) * dt;
+        leg.offset += leg.speed * dt;
+        const lift = Math.max(0, side * leg.offset) * 0.32;
+        for (let i = 0; i < rest.length; i += 2) {
+          const y = rest[i + 1];
+          // Row 33 stays fixed just below the lace. Blend through the knee.
+          if (y <= 846) continue;
+          const thigh = clamp((y - 846) / 204, 0, 1);
+          const shin = clamp((y - 1020) / 440, 0, 1);
+          buffer.data[i] = rest[i] + leg.thighOffset * thigh * (1 - shin) + leg.offset * shin;
+          buffer.data[i + 1] = y - lift * smooth(shin);
+        }
+        buffer.update();
+      }
+    }
     const fullHeight = 1640;
     if (showLimbs) {
       const names = ['Arm_R', 'Arm_L', 'Leg_R', 'Leg_L'];
       const textures = await Promise.all(names.map(name =>
         PIXI.Texture.fromURL('../limb-parts/' + name + '_Fitted.png?v=2')));
-      for (const texture of textures) limbs.addChild(new PIXI.Sprite(texture));
+      textures.forEach((texture, i) => {
+        const leg = desktop && names[i].startsWith('Leg_') && PIXI.SimplePlane;
+        limbs.addChild(leg ? makeLeg(texture, names[i] === 'Leg_R' ? -1 : 1) : new PIXI.Sprite(texture));
+      });
       app.stage.addChild(limbs);
+      if (legs.length) {
+        document.addEventListener('mika-stockings', updateStockings);
+        updateStockings();
+      }
     }
 
     const internal = model.internalModel;
@@ -204,7 +371,6 @@
     });
 
     const debug = { revision: 0, values: {} };
-    const desktop = document.body.hasAttribute('data-desktop-pet');
     let lastInteraction = now();
     let lastActivity = lastInteraction;
     let fpsLimit = 0;
@@ -340,22 +506,32 @@
         dragX = dragY = 0;
         travelled = 0;
         try { stage.setPointerCapture(pointerId); } catch {}
+        // Let the main process record the grab offset in DIP space before any
+        // movement; from then on it positions the window from the absolute
+        // cursor point (see bindDrag), which is safe across DPI boundaries.
+        window.mikaDrag?.move(0, 0, 'start');
         event.preventDefault();
       });
       stage.addEventListener('pointermove', event => {
         if (event.pointerId !== pointerId || event.isTrusted === false) return;
-        const dx = event.movementX || 0;
-        const dy = event.movementY || 0;
+        // Use absolute screen coordinates, not event.movementX. movementX is
+        // distorted while the window itself is being moved (the element shifts
+        // under the cursor), which fed back as reverse/large jumps. screenX is
+        // stable and is already in the same DIP space that setPosition uses.
+        const dx = event.screenX - dragScreenX;
+        const dy = event.screenY - dragScreenY;
         dragScreenX = event.screenX;
         dragScreenY = event.screenY;
-        dragX = dx;
-        dragY = dy;
-        travelled += Math.abs(dx) + Math.abs(dy);
-        if (travelled >= 4) {
-          window.mikaDrag?.move(dx, dy, 'move');
-          document.dispatchEvent(new CustomEvent('mika-drag-motion', {
-            detail: { delta: dx, moving: true },
-          }));
+        if (dx || dy) {
+          dragX = dx;
+          dragY = dy;
+          travelled += Math.abs(dx) + Math.abs(dy);
+          if (travelled >= 4) {
+            window.mikaDrag?.move(dx, dy, 'move');
+            document.dispatchEvent(new CustomEvent('mika-drag-motion', {
+              detail: { delta: dx, moving: true },
+            }));
+          }
         }
         event.preventDefault();
       });
@@ -487,6 +663,7 @@
           8 * settle * Math.sin(15 * (t - dropped));
         values.mouth = Math.max(values.mouth, held * (0.42 + 0.15 * Math.sin(t * 9)));
         const flight = wind < 3 ? Math.sin(Math.PI * wind / 3) : 0;
+        moveLegs(t, dt, held, flight, dragLean, sleep);
         flap = held * 0.76 * Math.sin(t * 14);
         app.stage.y = -(flight * (18 + 5 * Math.sin(wind * 9 - 1)) + 5 * held) * model.scale.y;
         if (sleep > 0.8 && t >= nextZ) {

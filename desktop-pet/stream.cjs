@@ -11,7 +11,7 @@ function visible(raw) {
   return JSON.parse('"' + prefix + '"').replace(/[\uD800-\uDBFF]$/, '');
 }
 
-module.exports = async function readStream(response, update, signal) {
+module.exports = async function readStream(response, update, signal, metrics = {}) {
   let buffer = '';
   let raw = '';
   let previous = '';
@@ -31,10 +31,11 @@ module.exports = async function readStream(response, update, signal) {
         break;
       }
       const packet = JSON.parse(data);
+      if (packet.usage) metrics.tokens = packet.usage.total_tokens;
       if (packet.error) throw Error('模型流式响应出错');
       const choice = packet.choices?.[0];
       if (choice?.finish_reason === 'length') throw Error('回复超出模型长度限制');
-      if (choice?.finish_reason === 'stop') finished = true;
+      if (choice?.finish_reason === 'stop') metrics.stopped = true;
       if (typeof choice?.delta?.content !== 'string') continue;
       raw += choice.delta.content;
       const text = visible(raw);
@@ -44,6 +45,6 @@ module.exports = async function readStream(response, update, signal) {
     if (finished) break;
   }
   signal.throwIfAborted();
-  if (!finished || !raw.trim()) throw Error('回复中断，请重试');
+  if ((!finished && !metrics.stopped) || !raw.trim()) throw Error('回复中断，请重试');
   return raw;
 };

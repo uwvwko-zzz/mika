@@ -107,27 +107,32 @@ function showSizePanel(pet) {
   sizePanel = panel;
   const origin = pet.getBounds();
   const work = screen.getDisplayMatching(origin).workArea;
+  // Position is always anchored to the pet's CURRENT location, never clamped
+  // into the work area. Clamping here made the pet jump back on-screen the
+  // instant the panel opened (visible when part of the pet was off-screen).
   const fit = percent => {
     const height = Math.min(Math.round(basePetHeight * percent / 100), work.height, Math.floor(work.width / .59));
     const width = Math.round(height * .59);
     return {
       width, height,
-      x: clamp(Math.round(origin.x + (origin.width - width) / 2), work.x, work.x + work.width - width),
-      y: clamp(origin.y + origin.height - height, work.y, work.y + work.height - height),
+      x: Math.round(origin.x + (origin.width - width) / 2),
+      y: Math.round(origin.y + origin.height - height),
     };
   };
-  const outer = fit(200);
+  // Keep the window's TOP-LEFT pinned at the pet's current top-left while the
+  // panel is open. Moving the window and cancelling that move with a CSS
+  // translate can never be atomic across processes, so it always flashes one
+  // frame of jump. With a stationary top-left the character never translates;
+  // scaling from the stage's bottom-centre is enough to preview the size.
+  const big = fit(200);
+  const outer = { width: big.width, height: big.height, x: origin.x, y: origin.y };
   const preview = { target: origin };
-  // The window is enlarged to 200% once when the panel opens. Every slider
-  // update then only changes the CSS transform, so the Live2D stage never
-  // resizes while sliding (resizing it is what caused the flicker).
   const applyPreview = value => {
     const target = fit(value);
     preview.target = target;
     petScale = value;
     pet.webContents.send('mika:preview', {
       width: origin.width, height: origin.height,
-      x: target.x - outer.x, y: target.y - outer.y,
       scale: target.height / origin.height,
     });
   };
@@ -140,10 +145,10 @@ function showSizePanel(pet) {
   ipcMain.on('mika:size', onSize);
   function finishPreview() {
     if (pet.isDestroyed()) return;
+    pet.webContents.send('mika:preview', null);
     pet.setBounds(preview.target);
     pet.previewing = false;
     pet.system.remember();
-    pet.webContents.send('mika:preview', null);
   }
   panel.on('closed', () => {
     finishPreview();
@@ -154,8 +159,19 @@ function showSizePanel(pet) {
     panel.show();
     if (pet.isDestroyed()) return;
     pet.previewing = true;
-    applyPreview(petScale);
-    pet.setBounds(outer);
+    // Pin the stage to the ORIGINAL pixel size FIRST. This visual change is a
+    // no-op (stage already equals origin size), but afterwards growing the
+    // window cannot resize the stage, so ResizeObserver never clears the
+    // canvas -> no flash. The top-left stays put, so no jump either.
+    const pin =
+      "(() => { const s = document.getElementById('stage')?.style;" +
+      "if (s) { s.width='" + origin.width + "px'; s.height='" + origin.height +
+        "px'; s.transformOrigin='50% 100%'; } })();";
+    void pet.webContents.executeJavaScript(pin).catch(() => {}).then(() => {
+      if (pet.isDestroyed()) return;
+      pet.setBounds(outer);
+      applyPreview(petScale);
+    });
   });
   const markup = `<!doctype html><html lang="zh-CN"><meta charset="utf-8">
     <style>
@@ -210,6 +226,8 @@ async function popup() {
     { label: '大小调节…', click: () => showSizePanel(pet) },
     { type: 'separator' },
     passThroughItem(),
+    { label: '显示丝袜', type: 'checkbox', checked: pet.system.prefs.stockings !== false,
+      click: item => pet.system.setStockings(item.checked) },
     { label: '始终置顶', type: 'checkbox', checked: pet.isAlwaysOnTop(),
       click: item => { pet.setAlwaysOnTop(item.checked); pet.system.remember(); } },
     { label: '退出桌宠', click: () => app.quit() },
@@ -219,14 +237,44 @@ async function popup() {
 
 // Renderer-driven drag: the pet window is moved with setPosition in response
 // to pointer deltas reported by the page. No global mouse hook is involved.
+// Renderer-driven drag. The renderer only signals the drag lifecycle; the
+// actual position is computed here from the absolute cursor point. Renderer
+// CSS-pixel coordinates (screenX) are discontinuous across monitors with
+// different DPI (screenX = physical / devicePixelRatio), so incremental
+// deltas computed there lurch at the boundary. Absolute cursor + a fixed grab
+// offset stays continuous and cannot accumulate error.
 function bindDrag(pet) {
+  let grab = null;
+  let size = null;
   ipcMain.on('mika:drag', (event, dx, dy, phase) => {
     if (pet.isDestroyed() || event.sender !== pet.webContents) return;
-    if (phase === 'move') {
-      if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
-      const { x, y } = pet.getBounds();
-      pet.setPosition(Math.round(x + dx), Math.round(y + dy));
+    if (phase === 'end') {
+      grab = null;
+      size = null;
+      return;
     }
+    if (phase !== 'start' && phase !== 'move') return;
+    const bounds = pet.getBounds();
+    const cursor = screen.getCursorScreenPoint();
+    if (phase === 'start') {
+      // Remember where inside the window the cursor grabbed it (DIP space).
+      grab = { x: cursor.x - bounds.x, y: cursor.y - bounds.y };
+      // Pin the size for the whole drag. On a high-DPI display getBounds() can
+      // already carry a 1px rounding error; re-applying it would nudge the
+      // Live2D stage. Use the canonical size derived from petScale instead.
+      const h = Math.round(basePetHeight * petScale / 100);
+      size = Number.isFinite(h) && h > 0
+        ? { width: Math.round(h * .59), height: h }
+        : { width: bounds.width, height: bounds.height };
+      return;
+    }
+    if (!grab) return;
+    // Keep the grabbed point under the cursor at all times.
+    pet.setBounds({
+      x: Math.round(cursor.x - grab.x),
+      y: Math.round(cursor.y - grab.y),
+      width: size.width, height: size.height,
+    });
   });
 }
 
@@ -252,6 +300,7 @@ function createWindow(port) {
   bindDrag(pet);
   pet.brain = require('../ai/core.cjs')(path.join(app.getPath('userData'), 'mika.db'));
   pet.system = system.attach(pet, () => petScale);
+  pet.awareness = require('./awareness.cjs')(pet);
   openChat.bindPet(pet);
   ipcMain.on('mika:interaction', (event, kind) => {
     if (pet.isDestroyed() || event.sender !== pet.webContents) return;
