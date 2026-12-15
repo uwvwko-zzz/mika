@@ -212,14 +212,61 @@
         buffer.update();
       }
     }
+    const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
+    const smooth = value => value * value * (3 - 2 * value);
+    const hands = [];
+    function makeHand(texture, side) {
+      // Crop only the mesh UVs. Mirror the rig coordinates, keeping each original drawing.
+      const frame = new PIXI.Rectangle(side < 0 ? 160 : 698, side < 0 ? 614 : 616, 104, 140);
+      const mesh = new PIXI.SimplePlane(new PIXI.Texture(texture.baseTexture, frame), 27, 36);
+      mesh.position.set(frame.x, frame.y);
+      const buffer = mesh.geometry.getBuffer('aVertexPosition');
+      const weights = [];
+      const wrist = side < 0 ? 70 : 34;
+      for (let i = 0; i < buffer.data.length; i += 2) {
+        const dx = (buffer.data[i] - wrist) * -side;
+        const dy = buffer.data[i+1] - 48;
+        const bend = smooth(clamp((dy + 14 - dx * .38) / 32, 0, 1));
+        const finger = smooth(clamp((dy - 28) / 54, 0, 1));
+        const thumb = smooth(clamp((dx + 36) / 16, 0, 1)) *
+          smooth(clamp((dy - 22) / 32, 0, 1)) * (1 - smooth(clamp((dy - 62) / 18, 0, 1)));
+        weights.push({ dx, dy, bend, finger, thumb });
+      }
+      hands.push({ side, buffer, weights, wrist, angle: 0, velocity: 0, curl: 0 });
+      return mesh;
+    }
+    function moveHands(t, dt, held, flight, lean, sleep, petting) {
+      for (const hand of hands) {
+        const { side, buffer, weights, wrist } = hand;
+        const idle = (1 - sleep) * (1 - held);
+        const wave = Math.sin(t * 1.85 + side * .55);
+        const target = .09 * idle * wave + .09 * sleep - .17 * flight +
+          .12 * petting + held * (.12 + .09 * Math.sin(t * 5 + side)) - .32 * side * lean;
+        hand.velocity += (105 * (clamp(target, -.4, .4) - hand.angle) - 12 * hand.velocity) * dt;
+        hand.angle += hand.velocity * dt;
+        const grip = idle * .42 * Math.sin(t * 2.35 + side) + .65 * held +
+          .38 * petting + .3 * sleep - .5 * flight - hand.velocity * .12;
+        hand.curl += (clamp(grip, -.8, 1) - hand.curl) * (1 - Math.exp(-8 * dt));
+        const c = Math.cos(hand.angle), s = Math.sin(hand.angle);
+        let i = 0;
+        for (const { dx, dy, bend, finger, thumb } of weights) {
+          const x = dx - (dx + 37) * .2 * finger * hand.curl - 2 * thumb * hand.curl;
+          const y = dy - (finger * 5 + thumb * 2) * hand.curl;
+          buffer.data[i++] = wrist - side * (x + bend * ((c - 1) * x - s * y));
+          buffer.data[i++] = 48 + y + bend * (s * x + (c - 1) * y);
+        }
+        buffer.update();
+      }
+    }
     const fullHeight = 1640;
     if (showLimbs) {
       const names = ['Arm_R', 'Arm_L', 'Leg_R', 'Leg_L'];
       const textures = await Promise.all(names.map(name =>
         PIXI.Texture.fromURL('../limb-parts/' + name + '_Fitted.png?v=2')));
       textures.forEach((texture, i) => {
-        const leg = desktop && names[i].startsWith('Leg_') && PIXI.SimplePlane;
-        limbs.addChild(leg ? makeLeg(texture, names[i] === 'Leg_R' ? -1 : 1) : new PIXI.Sprite(texture));
+        const rig = names[i].startsWith('Leg_') ? makeLeg : makeHand;
+        limbs.addChild(desktop && PIXI.SimplePlane
+          ? rig(texture, names[i].endsWith('_R') ? -1 : 1) : new PIXI.Sprite(texture));
       });
       app.stage.addChild(limbs);
       if (legs.length) {
@@ -323,8 +370,6 @@
         dragSampleAt = now();
       });
     }
-    const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
-    const smooth = value => value * value * (3 - 2 * value);
     const triggerBlink = () => { blinkAt = now(); };
 
     function layout() {
@@ -664,6 +709,7 @@
         values.mouth = Math.max(values.mouth, held * (0.42 + 0.15 * Math.sin(t * 9)));
         const flight = wind < 3 ? Math.sin(Math.PI * wind / 3) : 0;
         moveLegs(t, dt, held, flight, dragLean, sleep);
+        moveHands(t, dt, held, flight, dragLean, sleep, petting);
         flap = held * 0.76 * Math.sin(t * 14);
         app.stage.y = -(flight * (18 + 5 * Math.sin(wind * 9 - 1)) + 5 * held) * model.scale.y;
         if (sleep > 0.8 && t >= nextZ) {
