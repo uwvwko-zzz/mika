@@ -3,6 +3,15 @@ const path = require('node:path');
 const fs = require('node:fs');
 
 const windows = new Map();
+
+// Window controls for the frameless control panel.
+ipcMain.on('mika:panel-window', (event, action) => {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  if (!win || win.isDestroyed()) return;
+  if (action === 'minimize') win.minimize();
+  else if (action === 'close') win.close();
+  else if (action === 'maximize') win.isMaximized() ? win.unmaximize() : win.maximize();
+});
 const workBuddy = 'http://127.0.0.1:7863/v1';
 const defaults = { base: workBuddy, model: 'cn:hy4flash-free', voice: false };
 
@@ -34,7 +43,12 @@ module.exports = function openChat(pet, view = 'chat') {
     width, height, minWidth: dashboard ? 620 : 300, minHeight: 340, parent: pet,
     x: left >= area.x ? left : Math.min(right, area.x + area.width - width),
     y: Math.max(area.y, Math.min(pos.y, area.y + area.height - height)),
-    title: '和 Mika 聊天', autoHideMenuBar: true, backgroundColor: '#faf8ff',
+    title: dashboard ? 'Mika 控制面板' : '和 Mika 聊天', autoHideMenuBar: true,
+    // The control panel uses a frameless, transparent window so the page can
+    // draw its own rounded corners (Electron frameless windows on Windows don't
+    // inherit the system's rounded corners). The chat window keeps its native frame.
+    frame: !dashboard, transparent: dashboard, roundedCorners: true,
+    hasShadow: !dashboard, backgroundColor: dashboard ? '#00000000' : '#faf8ff',
     webPreferences: { preload: path.join(__dirname, 'chat-preload.cjs'), sandbox: true },
   });
   if (!pet.initiative) bindChat(pet);

@@ -29,4 +29,5 @@ contextBridge.exposeInMainWorld('mika', {
   edit: data => ipcRenderer.invoke('mika:chat', 'edit', data),
   clear: () => ipcRenderer.invoke('mika:chat', 'clear'),
   stop: () => ipcRenderer.invoke('mika:chat', 'stop'),
+  window: action => ipcRenderer.send('mika:panel-window', action),
 });

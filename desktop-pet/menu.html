@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>Mika</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: transparent; overflow: hidden; }
+  body { font: 13px/1.2 "Microsoft YaHei UI", sans-serif; color: #302744; }
+  #disc { display: block; width: 408px; height: 408px; user-select: none; }
+  .plate { fill: #fcfbff; stroke: #e8e1f4; stroke-width: 1; filter: drop-shadow(0 6px 18px #3a2a5529); }
+  .sector path {
+    fill: transparent; stroke: #ece6f6; stroke-width: 1;
+    transition: fill .12s ease;
+  }
+  .sector text {
+    fill: #302744; font-size: 13px; pointer-events: none;
+    transition: fill .12s ease;
+  }
+  .sector:hover path { fill: #efe8fb; }
+  .sector:hover text { fill: #644297; }
+  .sector.active path { fill: #e7ddf8; }
+  .sector.active text { fill: #644297; font-weight: 700; }
+  .sector.danger text { fill: #a0415c; }
+  .sector.danger:hover path { fill: #f8e2ea; }
+  .sector.danger:hover text { fill: #a0415c; }
+  .sector.off { opacity: .4; pointer-events: none; }
+  .sector .mark { fill: #724ab1; font-weight: 700; }
+  #hub { cursor: grab; }
+  #hub:active { cursor: grabbing; }
+  #hub circle.face { fill: #f1eaff; stroke: #dccff2; stroke-width: 1; }
+  #hub text { fill: #644297; font: italic bold 15px Georgia, serif; pointer-events: none; }
+  #hub circle.dot { fill: #b9a7d9; }
+</style>
+<svg id="disc" viewBox="0 0 408 408" width="408" height="408" role="menu" aria-label="Mika 菜单"></svg>
+<script src="menu.js"></script>
+</html>

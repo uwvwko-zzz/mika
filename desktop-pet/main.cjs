@@ -185,15 +185,161 @@ function showSizePanel(pet) {
   void panel.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(markup));
 }
 
+let menuWindow;
+let menuData;
+let menuCursor;
+let menuToken = 0;
+let menuOpening = false;
+// The radial menu is a fixed square; it never resizes to fit content.
+const MENU_SIZE = 408;
+
+function menuState(reset) {
+  const pet = window;
+  if (!pet || pet.isDestroyed()) return null;
+  return {
+    open: reset ? ++menuToken : menuToken,
+    actions,
+    expressions: menuData?.expressions || [],
+    selected: menuData?.selected ?? -1,
+    viewLabel: menuData?.viewLabel || '',
+    viewReady: menuData?.viewReady !== false,
+    passThrough,
+    shortcut: globalShortcut.isRegistered(toggleKey) ? toggleKey : '',
+    stockings: pet.system.prefs.stockings !== false,
+    pinned: pet.isAlwaysOnTop(),
+  };
+}
+
+function hideMenu() {
+  if (menuWindow && !menuWindow.isDestroyed()) menuWindow.hide();
+}
+
+function ensureMenuWindow() {
+  if (menuWindow && !menuWindow.isDestroyed()) return menuWindow;
+  menuWindow = new BrowserWindow({
+    width: MENU_SIZE, height: MENU_SIZE, show: false, frame: false, transparent: true,
+    // movable must stay true: the hub is the drag handle, and a non-movable
+    // window silently refuses to be dragged.
+    resizable: false, movable: true, skipTaskbar: true, alwaysOnTop: true,
+    // The pet window is itself always-on-top. 'screen-saver' puts the menu above
+    // it, otherwise the pet draws over the menu (the native menu never had this
+    // problem because it is owned by the system).
+    type: 'panel',
+    hasShadow: false, backgroundColor: '#00000000', title: 'Mika 菜单',
+    webPreferences: { preload: path.join(__dirname, 'menu-preload.cjs'), sandbox: true },
+  });
+  menuWindow.setAlwaysOnTop(true, 'screen-saver');
+  menuWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  menuWindow.webContents.on('will-navigate', event => event.preventDefault());
+  menuWindow.on('blur', hideMenu);
+  menuWindow.on('closed', () => { menuWindow = undefined; });
+  menuWindow.loadFile(path.join(__dirname, 'menu.html'));
+  return menuWindow;
+}
+
+function sendMenuState(reset) {
+  const state = menuState(reset);
+  if (!state) return;
+  const win = ensureMenuWindow();
+  if (reset) {
+    // Show immediately with a provisional size at the cursor, then let the
+    // renderer's measurement (mika-menu:ready) refine it. Waiting for the
+    // measurement before showing left the window hidden forever, because
+    // layout/animation callbacks do not run in a hidden window.
+    const area = screen.getDisplayMatching({ x: menuCursor.x, y: menuCursor.y, width: 1, height: 1 }).workArea;
+    const width = Math.min(MENU_SIZE, area.width);
+    const height = Math.min(MENU_SIZE, area.height);
+    win.setBounds({
+      // Centre the disc on the cursor rather than hanging it off to one side.
+      x: Math.round(Math.max(area.x, Math.min(menuCursor.x - width / 2, area.x + area.width - width))),
+      y: Math.round(Math.max(area.y, Math.min(menuCursor.y - height / 2, area.y + area.height - height))),
+      width, height,
+    });
+    menuOpening = true;
+    win.showInactive();
+  }
+  const send = () => win.webContents.send('mika-menu:state', state);
+  if (win.webContents.isLoading()) win.webContents.once('did-finish-load', send);
+  else send();
+}
+
+ipcMain.on('mika-menu:ready', (event, size) => {
+  if (!menuWindow || event.sender !== menuWindow.webContents) return;
+  const bounds = menuWindow.getBounds();
+  // When opening, anchor at the cursor. Otherwise keep wherever the window is
+  // now, so a menu the user dragged (possibly onto another monitor) is not
+  // yanked back to the monitor where the right-click happened.
+  const anchor = menuOpening && menuCursor
+    ? { x: menuCursor.x - 12, y: menuCursor.y - 12 }
+    : { x: bounds.x, y: bounds.y };
+  const area = screen.getDisplayMatching({ x: anchor.x, y: anchor.y, width: 1, height: 1 }).workArea;
+  const width = Math.max(120, Math.min(size?.width || MENU_SIZE, area.width));
+  const height = Math.max(120, Math.min(size?.height || MENU_SIZE, area.height));
+  menuOpening = false;
+  menuWindow.setBounds({
+    x: Math.round(Math.max(area.x, Math.min(anchor.x, area.x + area.width - width))),
+    y: Math.round(Math.max(area.y, Math.min(anchor.y, area.y + area.height - height))),
+    width, height,
+  });
+  if (!menuWindow.isVisible()) menuWindow.showInactive();
+});
+
+ipcMain.on('mika-menu:close', event => {
+  if (menuWindow && event.sender === menuWindow.webContents) hideMenu();
+});
+
+// Drag the menu by its grip. The offset between cursor and window origin is
+// captured once, then the window follows the absolute cursor point, so it stays
+// correct across monitors with different DPI (CSS px deltas do not).
+let menuGrab = null;
+ipcMain.on('mika-menu:drag', (event, phase) => {
+  if (!menuWindow || event.sender !== menuWindow.webContents || menuWindow.isDestroyed()) return;
+  const bounds = menuWindow.getBounds();
+  const cursor = screen.getCursorScreenPoint();
+  if (phase === 'start') {
+    menuGrab = { x: cursor.x - bounds.x, y: cursor.y - bounds.y };
+    return;
+  }
+  if (phase === 'end') {
+    menuGrab = null;
+    return;
+  }
+  if (phase !== 'move' || !menuGrab) return;
+  menuWindow.setBounds({
+    x: Math.round(cursor.x - menuGrab.x),
+    y: Math.round(cursor.y - menuGrab.y),
+    width: bounds.width, height: bounds.height,
+  });
+});
+
+ipcMain.on('mika-menu:action', (event, message) => {
+  if (!menuWindow || event.sender !== menuWindow.webContents) return;
+  const pet = window;
+  if (!pet || pet.isDestroyed()) return;
+  switch (message?.type) {
+    case 'chat': hideMenu(); openChat(pet); break;
+    case 'panel': hideMenu(); openChat(pet, 'panel'); break;
+    case 'size': hideMenu(); showSizePanel(pet); break;
+    case 'quit': app.quit(); break;
+    case 'action': pet.webContents.send('mika:action', message.id); sendMenuState(false); break;
+    case 'expression': pet.webContents.send('mika:expression', message.index); sendMenuState(false); break;
+    case 'view': hideMenu(); pet.webContents.send('mika:action', 'view'); break;
+    case 'pass': togglePassThrough(); sendMenuState(false); break;
+    case 'stockings': pet.system.setStockings(pet.system.prefs.stockings === false); sendMenuState(false); break;
+    case 'pinned': pet.setAlwaysOnTop(!pet.isAlwaysOnTop()); pet.system.remember(); sendMenuState(false); break;
+  }
+});
+
 async function popup() {
   const pet = window;
   if (passThrough || !pet || pet.isDestroyed()) return;
   const now = Date.now();
   if (now - lastMenuAt < 120) return;
   lastMenuAt = now;
-  let state;
+  menuCursor = screen.getCursorScreenPoint();
+  hideMenu();
   try {
-    state = await pet.webContents.executeJavaScript(`(() => {
+    menuData = await pet.webContents.executeJavaScript(`(() => {
       const picker = document.getElementById('expression');
       const view = document.getElementById('view');
       return {
@@ -207,32 +353,8 @@ async function popup() {
     return;
   }
   if (pet.isDestroyed()) return;
-  const menu = Menu.buildFromTemplate([
-    { label: '和 Mika 聊天', click: () => openChat(pet) },
-    { label: 'Mika 控制面板', click: () => openChat(pet, 'panel') },
-    { type: 'separator' },
-    ...actions.map(([label, id]) => ({
-      label,
-      click: () => pet.webContents.send('mika:action', id),
-    })),
-    { type: 'separator' },
-    { label: '切换表情', enabled: state.expressions.length > 0,
-      submenu: state.expressions.map((label, index) => ({
-        label, type: 'radio', checked: index === state.selected,
-        click: () => pet.webContents.send('mika:expression', index),
-      })) },
-    { label: state.viewLabel === '全身' ? '返回全身' : '脸部特写', enabled: state.viewReady,
-      click: () => pet.webContents.send('mika:action', 'view') },
-    { label: '大小调节…', click: () => showSizePanel(pet) },
-    { type: 'separator' },
-    passThroughItem(),
-    { label: '显示丝袜', type: 'checkbox', checked: pet.system.prefs.stockings !== false,
-      click: item => pet.system.setStockings(item.checked) },
-    { label: '始终置顶', type: 'checkbox', checked: pet.isAlwaysOnTop(),
-      click: item => { pet.setAlwaysOnTop(item.checked); pet.system.remember(); } },
-    { label: '退出桌宠', click: () => app.quit() },
-  ]);
-  menu.popup({ window: pet });
+  menuOpening = true;
+  sendMenuState(true);
 }
 
 // Renderer-driven drag: the pet window is moved with setPosition in response

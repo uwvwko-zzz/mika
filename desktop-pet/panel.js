@@ -444,3 +444,7 @@ $('scheduleForm').onsubmit = async event => {
     $('notice').textContent = '主动聊天设置已保存';
   } catch (error) { report(error); }
 };
+
+// Frameless control panel window controls.
+$('minimize').onclick = () => mika.window('minimize');
+$('close').onclick = () => mika.window('close');
