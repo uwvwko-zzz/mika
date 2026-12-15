@@ -232,7 +232,7 @@
           smooth(clamp((dy - 22) / 32, 0, 1)) * (1 - smooth(clamp((dy - 62) / 18, 0, 1)));
         weights.push({ dx, dy, bend, finger, thumb });
       }
-      hands.push({ side, buffer, weights, wrist, angle: 0, velocity: 0, curl: 0 });
+      hands.push({ side, buffer, weights, wrist, mesh, frame, angle: 0, velocity: 0, curl: 0 });
       return mesh;
     }
     function moveHands(t, dt, held, flight, lean, sleep, petting) {
@@ -247,17 +247,176 @@
         const grip = idle * .42 * Math.sin(t * 2.35 + side) + .65 * held +
           .38 * petting + .3 * sleep - .5 * flight - hand.velocity * .12;
         hand.curl += (clamp(grip, -.8, 1) - hand.curl) * (1 - Math.exp(-8 * dt));
-        const c = Math.cos(hand.angle), s = Math.sin(hand.angle);
+        const angle = hand.angle + (side < 0 ? startLift(greeting) * (.17 - hand.angle) : 0);
+        const c = Math.cos(angle), s = Math.sin(angle);
         let i = 0;
         for (const { dx, dy, bend, finger, thumb } of weights) {
-          const x = dx - (dx + 37) * .2 * finger * hand.curl - 2 * thumb * hand.curl;
-          const y = dy - (finger * 5 + thumb * 2) * hand.curl;
-          buffer.data[i++] = wrist - side * (x + bend * ((c - 1) * x - s * y));
-          buffer.data[i++] = 48 + y + bend * (s * x + (c - 1) * y);
+          // Turn the back of the hand edge-on before the palm becomes visible.
+          const roll=side<0?smooth(clamp((greeting-.17)/.25,0,1)):0;
+          const fold=roll*bend*(.82*dx+.57*dy)*.42;
+          const x = dx - .82*fold - (dx + 37) * .2 * finger * hand.curl - 2 * thumb * hand.curl;
+          const y = dy - .57*fold - (finger * 5 + thumb * 2) * hand.curl;
+          // Round the exposed attachment edge under the lip of the cuff.
+          const tuck=side<0 ? startLift(greeting)*smooth(clamp((-dy-7)/27,0,1)) : 0;
+          const across=clamp((dx-20)/14,-1,1);
+          const reach=stretch*smooth(clamp((-dy+5)/39,0,1));
+          buffer.data[i++] = wrist - side * (x + reach*(20-2*across*across+2*across) - tuck*(3+across*2) + bend * ((c - 1) * x - s * y));
+          buffer.data[i++] = 48 + y - reach*(16-7*across) + tuck*(6*across*across-2) + bend * (s * x + (c - 1) * y);
         }
         buffer.update();
       }
     }
+    // Exchange drawings during the turn, with both cuffs following the same path.
+    const revealArm=v=>v>=.42?1:0;
+
+    const startLift=v=>clamp(v/.445,0,1);
+    async function makeGreetingArm(){
+      const source=await PIXI.Texture.fromURL('../limb-parts/WaveSleeve_R.png');
+      // Keep the painted palm and forearm. The original model supplies the robe.
+      const canvas=document.createElement('canvas');
+      canvas.width=source.width; canvas.height=source.height;
+      const ctx=canvas.getContext('2d');
+      ctx.drawImage(source.baseTexture.resource.source,0,0);
+      ctx.globalCompositeOperation='destination-in';
+      for(const axis of [[625,0,775,0],[0,716,0,910]]){
+        const mask=ctx.createLinearGradient(...axis);
+        mask.addColorStop(0,'#fff');mask.addColorStop(1,'transparent');
+        ctx.fillStyle=mask;ctx.fillRect(0,0,canvas.width,canvas.height);
+      }
+      const hemCanvas=document.createElement('canvas');
+      hemCanvas.width=canvas.width; hemCanvas.height=canvas.height;
+      const hemCtx=hemCanvas.getContext('2d');
+      hemCtx.drawImage(source.baseTexture.resource.source,0,0);
+      hemCtx.globalCompositeOperation='destination-in';
+      const edge=hemCtx.createLinearGradient(0,655,0,865);
+      edge.addColorStop(0,'transparent');edge.addColorStop(1,'white');
+      hemCtx.fillStyle=edge;hemCtx.fillRect(0,0,canvas.width,canvas.height);
+      const hemTexture=PIXI.Texture.from(hemCanvas);
+      hemTexture.baseTexture.mipmap=PIXI.MIPMAP_MODES.ON;
+      const hem=new PIXI.SimplePlane(hemTexture,33,49);
+      const hemBuffer=hem.geometry.getBuffer('aVertexPosition');
+      // The thumb crosses the near face of the palm during supination.
+      const thumbCanvas=document.createElement('canvas');
+      thumbCanvas.width=canvas.width; thumbCanvas.height=canvas.height;
+      const thumbCtx=thumbCanvas.getContext('2d');
+      thumbCtx.clip(new Path2D('M318 92 H380 V234 L306 205 L322 171 Z'));
+      thumbCtx.drawImage(canvas,0,0);
+      ctx.globalCompositeOperation='destination-out';
+      ctx.fill(new Path2D('M318 92 H380 V215 L320 180 Z'));
+      const thumbTexture=PIXI.Texture.from(thumbCanvas);
+      thumbTexture.baseTexture.mipmap=PIXI.MIPMAP_MODES.ON;
+      const nearThumb=new PIXI.SimplePlane(thumbTexture,33,49);
+      const thumbBuffer=nearThumb.geometry.getBuffer('aVertexPosition');
+      nearThumb.alpha=0;
+      const texture=PIXI.Texture.from(canvas);
+      texture.baseTexture.mipmap=PIXI.MIPMAP_MODES.ON;
+      const arm=new PIXI.SimplePlane(texture,33,49);
+      const buffer=arm.geometry.getBuffer('aVertexPosition');
+      const hand=hands.find(h=>h.side<0);
+      const fade=(v,a,b)=>smooth(clamp((v-a)/(b-a),0,1));
+      const joints=[];
+      for(let i=0;i<buffer.data.length;i+=2){
+        const px=buffer.data[i], py=buffer.data[i+1];
+        // Scale around the wrist, fading out before the embroidered cuff.
+        const palm=(1-fade(py,250,365))*(1-fade(px,410,540));
+        // Follow the angled forearm centreline and taper into the cuff.
+        const band=fade(py,200,283)*(1-fade(py,350,434))*(1-fade(px,390,455));
+        const axis=310+.29*(py-288);
+        const x=px+.27*(px-310)*palm+.26*band*(px-axis);
+        const y=py+.152*(py-288)*palm;
+        joints.push({x,y,palm,wrist:1-fade(y,228,360), elbow:1-fade(x,390,770),
+          tail:fade(y,630,1500), forearm:1-fade(y,310,495)});
+      }
+      // Match the resting sleeve and hand, keeping gold trim out of the skin mask.
+      const layer=new PIXI.Container();
+      layer.filters=[new PIXI.Filter(undefined, `
+        varying vec2 vTextureCoord;
+        uniform sampler2D uSampler;
+        void main(){
+          vec4 p=texture2D(uSampler,vTextureCoord);
+          vec3 rgb=p.rgb/max(.001,p.a);
+          float shade=smoothstep(.001,.095,rgb.b-rgb.r);
+          float depth=smoothstep(.03,.36,1.0-rgb.g);
+          float skin=smoothstep(.055,.11,rgb.r-rgb.g)*(1.-smoothstep(.028,.08,rgb.g-rgb.b));
+          float silk=(1.-shade)*(1.-skin)*(1.-smoothstep(.02,.07,rgb.g-rgb.b));
+          rgb-=vec3(.085,.044,.028)*shade*depth;
+          rgb+=silk*vec3(.006,.035,.015)*smoothstep(.69,.88,rgb.r);
+          rgb+=skin*vec3(.002,.049,.058)*smoothstep(.85,.99,rgb.r);
+          rgb-=skin*vec3(.052,.065,.041)*(1.-smoothstep(.73,.865,rgb.g));
+          rgb=mix(rgb,vec3(dot(rgb,vec3(.3,.59,.11))),.085);
+          gl_FragColor=vec4(clamp(rgb,0.,1.)*p.a,p.a);
+        }`)];
+      layer.filters[0].resolution=2.5;
+      arm.alpha=0;
+
+      layer.addChild(arm,hem,nearThumb);
+      hem.alpha=0;
+      app.stage.addChild(layer);
+      let lag=0;
+      return (amount,beat)=>{
+        nearThumb.alpha=arm.alpha=revealArm(amount);
+        // Both worldAlpha values are committed together on the next scene update.
+        hand.mesh.alpha=1-arm.alpha;
+        hem.alpha=smooth(clamp((amount-.535)/.15,0,1));
+
+        if(!arm.alpha) { lag=0; return; }
+
+        layer.position.set(model.x+369*model.scale.x,model.y+364*model.scale.y);
+        layer.scale.set(.268*model.scale.x,.32*model.scale.y);
+        lag+=.12*(beat-lag);
+        const lift=clamp((amount-.445)/.555,0,1);
+        // Project the palm about its long axis. Keep finite thickness at the edge.
+        const turnPhase=clamp((amount-.42)/.44,0,1);
+        const rollAngle=turnPhase<.36
+          ? .72*smooth(turnPhase/.36)
+          : .72+(Math.PI/2-.72)*smooth((turnPhase-.36)/.64);
+        const open=Math.sin(rollAngle);
+        const width=Math.hypot(.78*Math.cos(rollAngle),open);
+        const thumbOpen=smooth(clamp(turnPhase/.62,0,1));
+        const angle=(.20+.245*beat*open)*lift-.44*(1-lift);
+        const travel=(.445-amount)*250;
+        let j=0;
+        for(const {x,y,palm,wrist,elbow,tail,forearm} of joints){
+          const t=wrist*angle,c=Math.cos(t),sn=Math.sin(t);
+          // Preserve the base attachment while the tip leads the roll.
+          const thumb=fade(x,344,403)*(1-fade(y,190,270));
+          const tips=(1-fade(y,48,188))*palm;
+          const trail=(lag-beat)*open*lift;
+          const fold=(1-width)*palm*(.94*(x-310)-.34*(y-288));
+          const dx=(x-310)-.94*fold-thumb*6
+            +tips*(17*trail);
+          // Compensate for the narrower horizontal scale as the hand turns sideways.
+          const dy=(y-288)*(1+.08*(1-lift)*palm)+.34*fold+thumb*11*(1-thumbOpen);
+          let u=dx-505+(c-1)*dx-sn*dy;
+          let v=dy-182-62*elbow*(1-tail)*lift+sn*dx+(c-1)*dy;
+          u+=elbow*((22*beat+tail*19*lag+forearm*beat*28)*lift);
+          const turn=-(1-lift)*.28*elbow*(1-tail);
+          const rotate=-.37*(1-lift)*forearm*elbow;
+          const rx=u+475, ry=v+20;
+          u+=rx*(Math.cos(rotate)-1)-ry*Math.sin(rotate);
+          v+=rx*Math.sin(rotate)+ry*(Math.cos(rotate)-1);
+          const low=(1-lift)*elbow;
+          v+=elbow*Math.max(0,travel)*3;
+          u-=low*(236+forearm*8);
+          v+=low*(368+68*forearm);
+          const sweep=(1-thumbOpen)*(1-fade(y,105,218));
+          const a=t+rotate+turn;
+          // Rotate the tip toward the viewer around its base, retaining its length.
+          // Foreshorten toward the camera without sweeping across the palm.
+          const tx=-8*sweep;
+          const ty=27*sweep;
+          thumbBuffer.data[j]=u*Math.cos(turn)-v*Math.sin(turn)+tx*Math.cos(a)-ty*Math.sin(a);
+          thumbBuffer.data[j+1]=u*Math.sin(turn)+v*Math.cos(turn)+tx*Math.sin(a)+ty*Math.cos(a);
+          buffer.data[j++]=u*Math.cos(turn)-v*Math.sin(turn)-tail*(1-lift)*(354-65*lift);
+          buffer.data[j++]=u*Math.sin(turn)+v*Math.cos(turn)+tail*(1-lift)*304;
+        }
+        buffer.update();
+        hemBuffer.data.set(buffer.data);
+        hemBuffer.update();
+        thumbBuffer.update();
+      };
+    }
+    let poseGreeting;
     const fullHeight = 1640;
     if (showLimbs) {
       const names = ['Arm_R', 'Arm_L', 'Leg_R', 'Leg_L'];
@@ -269,6 +428,7 @@
           ? rig(texture, names[i].endsWith('_R') ? -1 : 1) : new PIXI.Sprite(texture));
       });
       app.stage.addChild(limbs);
+      if (hands.length === 2) poseGreeting=await makeGreetingArm();
       if (legs.length) {
         document.addEventListener('mika-stockings', updateStockings);
         updateStockings();
@@ -351,6 +511,12 @@
     let blinkAt = -10, talkAt = -10, windAt = -10, nextBlink = 2;
     let closeUp = false;
     let fabricAt = -10;
+    const stretchDuration=3.25;
+    // Shoulder centres in the model's neutral canvas, above the arm frills.
+    const shoulderX=103, shoulderY=319;
+    const armAngle=side=>-side*stretch*40*Math.PI/180;
+    let stretchAt=-Infinity, stretch=0, silkLag=0;
+    let waveAt = -Infinity, greeting = 0, flick = 0;
     let turnAt = -10, gazeAt = -10, breathAt = 0;
     const sequence = [['blink', 0], ['turn', 0.7], ['gaze', 3.5], ['talk', 6.3],
                       ['wind', 9.5], ['fabric', 12.7], ['breath', 15.6]];
@@ -395,6 +561,22 @@
     button('blink').addEventListener('click', triggerBlink);
     button('talk').addEventListener('click', () => { talkAt = now(); });
     button('wind').addEventListener('click', () => { windAt = now(); });
+    if (desktop && hands.length === 2 && button('wave')) {
+      button('wave').disabled = false;
+      button('wave').addEventListener('click', () => {
+        if (dragging || stretch || now()-stretchAt<stretchDuration || now() - waveAt < 2.35) return;
+        interact();
+        waveAt = now();
+      });
+    }
+    if(desktop && hands.length===2 && button('stretch')){
+      button('stretch').disabled=false;
+      button('stretch').addEventListener('click',()=>{
+        if(dragging || greeting || now()-waveAt<2.35 || now()-stretchAt<stretchDuration) return;
+        interact();
+        stretchAt=now();
+      });
+    }
     button('fabric')?.addEventListener('click', () => { fabricAt = now(); });
     button('turn')?.addEventListener('click', () => { turnAt = now(); });
     button('gaze')?.addEventListener('click', () => { gazeAt = now(); });
@@ -709,7 +891,34 @@
         values.mouth = Math.max(values.mouth, held * (0.42 + 0.15 * Math.sin(t * 9)));
         const flight = wind < 3 ? Math.sin(Math.PI * wind / 3) : 0;
         moveLegs(t, dt, held, flight, dragLean, sleep);
+        if(dragging) stretchAt=-Infinity;
+        const elapsedStretch=t-stretchAt;
+        stretch=stretchAt===-Infinity ? Math.max(0,stretch-3*dt) :
+          smooth(clamp(elapsedStretch/1.15,0,1))*smooth(clamp((stretchDuration-elapsedStretch)/1.2,0,1));
+        // Let the eyes soften first and the jaw relax at full extension.
+        const squint=smooth(clamp((stretch-.06)/.84,0,1));
+        values.leftEye*=1-.94*squint;
+        values.rightEye*=1-.94*squint;
+        const yawn=smooth(clamp((stretch-.22)/.78,0,1));
+        values.mouth=Math.max(values.mouth,.83*yawn);
+        const delayed=elapsedStretch-.12;
+        silkLag=stretchAt===-Infinity?0:stretch-smooth(clamp(delayed/1.15,0,1))*
+          smooth(clamp((stretchDuration-delayed)/1.2,0,1));
+        const elapsedWave = t - waveAt;
+        if (dragging) {
+          waveAt = -Infinity;
+          greeting = Math.max(0, greeting - 3 * dt);
+        } else if (waveAt === -Infinity) {
+          greeting = Math.max(0, greeting - 3 * dt);
+        } else {
+          greeting = smooth(clamp(elapsedWave / .74, 0, 1)) *
+            smooth(clamp((2.35 - elapsedWave) / .69, 0, 1));
+          flick = Math.sin((elapsedWave - .45) * Math.PI * 3.6);
+        }
+        values.z += 5 * greeting;
+        values.body += 2 * greeting;
         moveHands(t, dt, held, flight, dragLean, sleep, petting);
+        poseGreeting?.(greeting,flick);
         flap = held * 0.76 * Math.sin(t * 14);
         app.stage.y = -(flight * (18 + 5 * Math.sin(wind * 9 - 1)) + 5 * held) * model.scale.y;
         if (sleep > 0.8 && t >= nextZ) {
@@ -767,6 +976,261 @@
     if (nativeGaze) {
       const fade = (value, start, end) => smooth(clamp((value - start) / (end - start), 0, 1));
       const { CanvasOriginX, CanvasOriginY, PixelsPerUnit } = canvasInfo;
+      // Split the native triangles once. All parts share seam vertices and UVs,
+      // so there is no second copy of the shoulder under the moving fabric.
+      function splitSleeves() {
+        const index = drawables.ids.indexOf('ArtMeshTopwear');
+        if (!desktop || hands.length !== 2 || index < 0) return;
+        const vertices = core.getDrawableVertices(index);
+        const indices = core.getDrawableVertexIndices(index);
+        const parts = { body: [] };
+        const arms = hands.map(hand => {
+          const name = hand.side < 0 ? 'R' : 'L';
+          const joints = ['arm','sleeve','cuff'].map(type => {
+            const id = type + name;
+            parts[id] = [];
+            return { id, offset: 0, speed: 0 };
+          });
+          return { hand, joints, points: [] };
+        });
+        const points = [];
+        for (let i = 0; i < vertices.length; i += 2) {
+          const px = CanvasOriginX + vertices[i] * PixelsPerUnit;
+          const y = CanvasOriginY - vertices[i+1] * PixelsPerUnit;
+          const x = Math.abs(px - 486);
+          const arm = arms[px < 486 ? 0 : 1];
+          // Stay outside the bodice and taper into the lining below the cuff.
+          const inner = 78 + .56 * Math.max(0, y - 402);
+          const edge = fade(x, inner, inner + 34) * (1 - fade(x, 310, 352));
+          const gain = edge * fade(y, 317, 402) * (1 - fade(y, 643, 713));
+          const sleeve = fade(y, 370, 484);
+          const cuff = fade(y, 530, 612);
+          if (gain > 0) arm.points.push({ i, gain, sleeve, cuff });
+          points.push({ arm, x, y, inner, px });
+        }
+        // Neutral outline in the 1.5x torso review viewport (origin 175,280).
+        // Each row gives y, left and right limits. Keep the shoulder and cuff lace.
+        const outline = [
+          [99,269,667],[110,277,658],[127,269,670],[132,262,674],
+          [149,260,676],[167,232,700],[174,228,707],[190,212,719],
+          [201,226,705],[205,250,684],[242,234,699],[280,215,720],
+          [296,197,735],[326,181,754],[338,171,763],
+          // Follow the inked edge down the bell sleeves, around the curved
+          // lining and back out along the lower gold trim.
+          [355,152,779],[385,120,810],[415,88,839],[441,61,865],
+          [463,38,887],[480,23,903],[493,12,913],[505,5,919],
+          [516,1,923],[529,-1,925],[538,0,925],[548,3,922],
+          [557,9,917],[561,6,914],[578,-10,931],[603,-32,955],
+          [620,-47,969],[642,-80,996],
+        ];
+        const uv = Array.from(core.getDrawableVertexUvs(index));
+        const cuts = [];
+        // New edge points interpolate the original animated vertices, including
+        // any earlier intersections. No per-frame mask or extra draw pass.
+        function clip(poly, distance) {
+          const out = [];
+          let a = poly[poly.length-1];
+          for (const b of poly) {
+            const da = distance(a), db = distance(b);
+            if ((da < 0) !== (db < 0)) {
+              const f = da / (da-db), id = uv.length / 2;
+              const mix = (x,y) => x + f*(y-x);
+              cuts.push([a.id*2,b.id*2,f]);
+              for (let j=0;j<2;j++) uv.push(mix(uv[a.id*2+j],uv[b.id*2+j]));
+              out.push({ id, x:mix(a.x,b.x), y:mix(a.y,b.y) });
+            }
+            if (db >= 0) out.push(b);
+            a = b;
+          }
+          return out;
+        }
+        function trim(batch, a,b,c) {
+          const tri = [a,b,c].map(id => ({ id, x:(points[id].px-175)*1.5, y:(points[id].y-280)*1.5 }));
+          const lo = Math.min(...tri.map(p=>p.y)), hi = Math.max(...tri.map(p=>p.y));
+          const top = outline[0][0], bottomEdge = outline[outline.length-1][0];
+          if (hi <= top || lo >= bottomEdge || tri.every(p=>p.x>280 && p.x<655)) {
+            batch.push(a,b,c);
+            return;
+          }
+          function emit(poly) {
+            for (let k=2;k<poly.length;k++) batch.push(poly[0].id,poly[k-1].id,poly[k].id);
+          }
+          if (lo < top) emit(clip(tri,p=>top-p.y));
+          if (hi > bottomEdge) emit(clip(tri,p=>p.y-bottomEdge));
+          for (let k=1;k<outline.length;k++) {
+            const [y,l,r] = outline[k-1], [bottom,L,R] = outline[k];
+            if (lo>=bottom || hi<=y) continue;
+            let poly = clip(clip(tri,p=>p.y-y),p=>bottom-p.y);
+            poly = clip(poly,p=>p.x-l-(L-l)*(p.y-y)/(bottom-y));
+            emit(clip(poly,p=>r+(R-r)*(p.y-y)/(bottom-y)-p.x));
+          }
+        }
+        for (let i = 0; i < indices.length; i += 3) {
+          const [a,b,c] = [indices[i],indices[i+1],indices[i+2]];
+          const p = points[a], q = points[b], r = points[c];
+          const y = (p.y + q.y + r.y) / 3;
+          const x = (p.x + q.x + r.x) / 3;
+          const inside = x > (p.inner + q.inner + r.inner) / 3 && x < 344 && y > 317 && y < 675;
+          const id = inside ? p.arm.joints[y < 408 ? 0 : y < 563 ? 1 : 2].id : 'body';
+          trim(parts[id],a,b,c);
+        }
+
+        // Split the robe using its two long seams in the model's rest space.
+        const seam=[[340,405,568],[407,405,568],[480,390,584],[530,374,600],
+          [610,321,646],[660,294,671],[750,248,719],[860,194,775],[945,141,823],[953,136,828],[962,102,862],[1000,73,894]];
+        const panels=[[],[],[]];
+        const rest=points.map(({px,y})=>[px,y]);
+        function syncCuts(){
+          while(rest.length<points.length+cuts.length){
+            const [a,b,f]=cuts[rest.length-points.length],p=rest[a/2],q=rest[b/2];
+            rest.push([p[0]+(q[0]-p[0])*f,p[1]+(q[1]-p[1])*f]);
+          }
+        }
+        syncCuts();
+        function fan(out,p){for(let i=2;i<p.length;i++)out.push(p[0].id,p[i-1].id,p[i].id)}
+        for(const list of Object.values(parts))for(let k=0;k<list.length;k+=3){
+          const tri=list.slice(k,k+3).map(id=>({id,x:rest[id][0],y:rest[id][1]}));
+          const min=Math.min(...tri.map(p=>p.y)),max=Math.max(...tri.map(p=>p.y));
+          if(max<=340||min>=1000||tri.every(p=>p.x>406&&p.x<567)){fan(panels[0],tri);continue}
+          if(min<340)fan(panels[0],clip(tri,p=>340-p.y));
+          if(max>1000)fan(panels[0],clip(tri,p=>p.y-1000));
+          for(let i=1;i<seam.length;i++){
+            const [y,l,r]=seam[i-1],[Y,L,R]=seam[i];
+            if(max<=y||min>=Y)continue;
+            const strip=clip(clip(tri,p=>p.y-y),p=>Y-p.y);
+            const left=p=>p.x-l-(L-l)*(p.y-y)/(Y-y);
+            const right=p=>r+(R-r)*(p.y-y)/(Y-y)-p.x;
+            fan(panels[0],clip(clip(strip,left),right));
+            fan(panels[1],clip(strip,p=>-left(p)));
+            fan(panels[2],clip(strip,p=>-right(p)));
+          }
+        }
+        syncCuts();
+        const batches=panels.map(list=>new Uint16Array(list));
+        // Shoulder stays on the original rig. Interpolate both edges of the hanging silk.
+        const rows=[
+            [360,330,405,330,360,405,360],
+            [430,320,405,314,425,400,434],
+            [510,280,374,265,396,371,492],
+            [575,210,350,233,369,343,527],
+            [620,178,315,215,358,320,548],
+            [665,160,288,195,428,292,569],
+            [755,97,246,189,506,248,596],
+            [860,104,194,192,571,242,647],
+            [960,140,145,220,669,229,669]];
+        const lifting=Array.from(new Set(panels[1]),id=>{
+          const [x,y]=rest[id];
+          const w=fade(y,396,650)*(1-.42*fade(y,675,970));
+          let k=1;
+          while(k<rows.length-1&&rows[k][0]<y)k++;
+          const a=rows[k-1], b=rows[k], t=clamp((y-a[0])/(b[0]-a[0]),0,1);
+          const at=i=>a[i]+t*(b[i]-a[i]);
+          const u=clamp((x-at(1))/(at(2)-at(1)),-.15,1.15);
+          const m=fade(y,395,480);
+          return [id*2,w,fade(y,570,740),m*(at(3)+(at(5)-at(3))*u-x),m*(at(4)+(at(6)-at(4))*u-y)];
+        });
+        // Share the shoulder rotation with the wrist, letting the loose hem hang vertically.
+        const spread=panels.map((ids,i)=>Array.from(new Set(ids),id=>{
+          const [x,y]=rest[id];
+          const side=x<486?-1:1;
+          const w=fade(y,308,373)*(i?1:fade(Math.abs(x-486),61,81)*(1-fade(y,340,384)));
+          // Across the sleeve, the upper seam rests on the arm and the inner edge hangs free.
+          const inward=side*(486-x);
+          const across=fade(inward+103+.435*(y-319),-5,88);
+          const span=fade(y,390,543)*(1-fade(y,542,790));
+          const drape=i?span*(3+78*across):0;
+          // Keep the lining under the gold edge as the cuff opens.
+          const hem=fade(y,635,750);
+          const fold=13*Math.sin(clamp((y-677)/315,0,1)*Math.PI);
+          const hemShift=hem*(fold-33+19*(1-across)*Math.exp(-(((y-807)/44)**2)));
+          const innerFold=fade(inward+103+.435*(y-319),10,71)
+            *fade(y,552,657)*(1-fade(y,664,827));
+          return [id*2,x-(486+side*shoulderX),y-shoulderY,w,fade(y,600,795),side,drape,across,innerFold,hemShift,across*fade(y,527,642)*(1-fade(y,655,747))];
+        }));
+        const raised=new Float32Array(uv.length);
+        const renderer = internal.renderer;
+        const positions = new Float32Array(uv.length), uvs = new Float32Array(uv);
+        const draw = renderer.drawMesh;
+        renderer.drawMesh = function(texture, count, size, faces, coords, ...rest) {
+          if (faces !== indices) return draw.call(this, texture, count, size, faces, coords, ...rest);
+          positions.set(coords);
+          let j = coords.length;
+          for (const [a,b,f] of cuts) {
+            positions[j++] = coordsAt(a,b,f);
+            positions[j++] = coordsAt(a+1,b+1,f);
+          }
+          function coordsAt(a,b,f) { return positions[a]+f*(positions[b]-positions[a]); }
+
+
+          for(const [i,batch] of batches.entries()){
+
+            const args=rest.slice(1);
+
+
+            let pos=positions;
+            if(stretch>0){
+              raised.set(positions);
+              const a=armAngle(-1), c=Math.cos(a)-1, sine=Math.sin(a);
+              for(const [k,x,y,w,tail,side,drape,across,innerFold,hemShift,lining] of spread[i]){
+                const sn=-side*sine;
+                const dx=(c*x-sn*y)*(1-tail)+side*((47-20*across)*tail-.21*drape-38*lining-66*innerFold)*stretch;
+                const dy=(sn*x+c*y)*(1-tail)+(drape-136*tail)*stretch
+                  +silkLag*(tail*65+drape*.24)*stretch;
+                raised[k]+=w*(dx+side*hemShift*stretch)/PixelsPerUnit;
+                raised[k+1]-=w*(dy-22*stretch*smooth(clamp((y-565)/75,0,1)))/PixelsPerUnit;
+              }
+              pos=raised;
+            }else if(i===1 && greeting>0){
+              raised.set(positions);
+              const f=startLift(greeting);
+              const g=clamp((greeting-.445)/.555,0,1);
+              for(const [k,w,tail,dx,dy] of lifting){
+                raised[k]+=(dx*g-w*f*(1-g)*(40+22*(1-f)-tail*62))/PixelsPerUnit;
+                raised[k+1]-=(dy*g-w*f*(1-g)*(92+tail*18))/PixelsPerUnit;
+              }
+              pos=raised;
+            }
+            draw.call(this,texture,batch.length,pos.length/2,batch,pos,uvs,...args);
+          }
+        };
+        debug.sleeves=batches.map(b=>b.length/3);
+        return (time, dt, gust) => {
+
+          for (const { hand, joints, points } of arms) {
+            const { side, mesh, frame } = hand;
+            const swing = side * (2.5 * Math.sin(time * 1.85 + side * .55) * (1 - sleep)
+              + 32 * hand.angle) - 8 * dragLean + 4 * gust;
+            for (let j = 0; j < 3; j++) {
+              const joint = joints[j];
+              const lift = side < 0 ? greeting * swing : 0;
+              const target = (clamp(swing, -14, 14) - lift) * [.14,.53,1][j];
+              const k = 16 - 3 * j;
+              joint.speed += (k*k*(target - joint.offset) - 1.65*k*joint.speed) * dt;
+              joint.offset += joint.speed * dt;
+            }
+            const [arm, sleeve, cuff] = joints;
+            for (const p of points) {
+              const dx = p.gain * (arm.offset * (1-p.sleeve) +
+                sleeve.offset * (p.sleeve-p.cuff) + cuff.offset * p.cuff) / PixelsPerUnit;
+              vertices[p.i] += dx;
+              vertices[p.i+1] += side * dx * .48;
+            }
+            const f=side<0?startLift(greeting):0;
+            const pivot=side<0?90:14;
+            mesh.pivot.set(pivot,12);
+            const a=armAngle(side);
+            mesh.rotation=1.31*f+a;
+            if(side<0) mesh.tint=0xffffff;
+            mesh.position.set(frame.x+pivot+cuff.offset-f*(1+22*(1-f)),frame.y+12-side*cuff.offset*.48-f*(123+9*(1-f)));
+            if(stretch){
+              const x=frame.x+pivot-(486+side*shoulderX), y=frame.y+12-shoulderY;
+              mesh.x+=(Math.cos(a)-1)*x-Math.sin(a)*y;
+              mesh.y+=Math.sin(a)*x+(Math.cos(a)-1)*y;
+            }
+          }
+        };
+      }
+      const moveSleeves = splitSleeves();
       const regions = [
         ['ArtMeshFrontHairL', 'hair', (px, py) => fade(py, 188, 394)],
         ['ArtMeshFrontHairR', 'hair', (px, py) => fade(py, 188, 394)],
@@ -791,6 +1255,18 @@
         }
         return [{ index, type, points }];
       });
+      // Move skin and costume together before interpolating the cut sleeve seams.
+      const shoulders=Array.from(drawables.ids).flatMap((id,index)=>{
+        if(!/^ArtMesh(Image|Face)/.test(id)) return [];
+        const verts=drawables.vertexPositions[index], weights=[];
+        for(let i=0;i<verts.length;i+=2){
+          const x=CanvasOriginX+verts[i]*PixelsPerUnit-486;
+          const y=CanvasOriginY-verts[i+1]*PixelsPerUnit;
+          const w=fade(Math.abs(x),68,112)*fade(y,308,373)*(1-fade(y,393,450));
+          if(w>0) weights.push([i,x-Math.sign(x)*shoulderX,y-shoulderY,w,Math.sign(x)]);
+        }
+        return weights.length?[{index,weights}]:[];
+      });
       const springs = {
         hair: { offset: 0, velocity: 0, stiffness: 94, damping: 9 },
         ribbon: { offset: 0, velocity: 0, stiffness: 65, damping: 6 },
@@ -809,6 +1285,17 @@
         lastX = x;
         const elapsed = time - fabricAt;
         const gust = elapsed < 2.6 ? Math.sin(elapsed * 6) * Math.sin(Math.PI * elapsed / 2.6) : 0;
+        if(stretch>0){
+          const a=armAngle(-1), c=Math.cos(a)-1, sine=Math.sin(a);
+          for(const {index,weights} of shoulders){
+            const verts=drawables.vertexPositions[index];
+            for(const [i,x,y,w,side] of weights){
+              verts[i]+=w*(c*x+side*sine*y)/PixelsPerUnit;
+              verts[i+1]-=w*(c*y-side*sine*x)/PixelsPerUnit;
+            }
+          }
+        }
+        moveSleeves?.(time, dt, gust);
         const bowTime = time - reactionAt;
         const bowSwing = reaction === 'bow' && bowTime < 1.5
           ? 13 * Math.sin(bowTime * 11) * Math.exp(-2 * bowTime) : 0;

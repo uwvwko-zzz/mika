@@ -47,7 +47,7 @@ const server = createServer((request, response) => {
 
 const actions = [
   ['眨眼', 'blink'], ['说话', 'talk'], ['转头', 'turn'], ['眼球跟随', 'gaze'],
-  ['羽翼摆动', 'wind'], ['发梢、丝带和裙摆', 'fabric'],
+  ['挥手打招呼', 'wave'], ['伸懒腰', 'stretch'], ['羽翼摆动', 'wind'], ['发梢、丝带和裙摆', 'fabric'],
   ['待机呼吸', 'breath'], ['全部演示', 'all'],
 ];
 let window;
