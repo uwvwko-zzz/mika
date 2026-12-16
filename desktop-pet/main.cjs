@@ -47,7 +47,7 @@ const server = createServer((request, response) => {
 
 const actions = [
   ['眨眼', 'blink'], ['说话', 'talk'], ['转头', 'turn'], ['眼球跟随', 'gaze'],
-  ['挥手打招呼', 'wave'], ['伸懒腰', 'stretch'], ['羽翼摆动', 'wind'], ['发梢、丝带和裙摆', 'fabric'],
+  ['挥手打招呼', 'wave'], ['伸懒腰', 'stretch'], ['坐下','sit'], ['站起来','stand'], ['羽翼摆动', 'wind'], ['发梢、丝带和裙摆', 'fabric'],
   ['待机呼吸', 'breath'], ['全部演示', 'all'],
 ];
 let window;
@@ -312,6 +312,37 @@ ipcMain.on('mika-menu:drag', (event, phase) => {
   });
 });
 
+let dockTimer;
+function dockSeatedPet(pet) {
+  clearInterval(dockTimer);
+  if (pet.previewing) return;
+  const from=pet.getBounds();
+  const display=screen.getDisplayMatching(from);
+  const area=display.workArea;
+  // Align to whole device pixels so DIP rounding cannot resize the canvas.
+  const scale=display.scaleFactor;
+  const step=[1,2,4,5,8,10,16,20].find(n=>Math.abs(n*scale-Math.round(n*scale))<1e-6)||1;
+  const height=Math.round(basePetHeight*petScale/100);
+  const width=Math.round(height*.59);
+  const x=Math.max(area.x,Math.min(from.x,area.x+area.width-width));
+  const y=area.y+step*Math.max(0,Math.floor((area.height-height)/step));
+  if(Math.abs(from.y-y)<step && from.x===x) return;
+  const start=Date.now();
+  let previous;
+  dockTimer=setInterval(()=>{
+    if(pet.isDestroyed() || pet.previewing) return clearInterval(dockTimer);
+    const t=Math.min(1,(Date.now()-start)/950);
+    const f=t*t*(3-2*t);
+    const top=area.y+step*Math.round((from.y-area.y+(y-from.y)*f)/step);
+    const left=Math.round(from.x+(x-from.x)*f);
+    if(!previous || previous.y!==top || previous.x!==left){
+      previous={x:left,y:top,width,height};
+      pet.setBounds(previous);
+    }
+    if(t===1) clearInterval(dockTimer);
+  },16);
+}
+
 ipcMain.on('mika-menu:action', (event, message) => {
   if (!menuWindow || event.sender !== menuWindow.webContents) return;
   const pet = window;
@@ -321,7 +352,10 @@ ipcMain.on('mika-menu:action', (event, message) => {
     case 'panel': hideMenu(); openChat(pet, 'panel'); break;
     case 'size': hideMenu(); showSizePanel(pet); break;
     case 'quit': app.quit(); break;
-    case 'action': pet.webContents.send('mika:action', message.id); sendMenuState(false); break;
+    case 'action':
+      if(message.id==='sit') dockSeatedPet(pet);
+      else if(['stand','wave','stretch'].includes(message.id)) clearInterval(dockTimer);
+      pet.webContents.send('mika:action', message.id); sendMenuState(false); break;
     case 'expression': pet.webContents.send('mika:expression', message.index); sendMenuState(false); break;
     case 'view': hideMenu(); pet.webContents.send('mika:action', 'view'); break;
     case 'pass': togglePassThrough(); sendMenuState(false); break;
@@ -379,6 +413,7 @@ function bindDrag(pet) {
     const bounds = pet.getBounds();
     const cursor = screen.getCursorScreenPoint();
     if (phase === 'start') {
+      clearInterval(dockTimer);
       // Remember where inside the window the cursor grabbed it (DIP space).
       grab = { x: cursor.x - bounds.x, y: cursor.y - bounds.y };
       // Pin the size for the whole drag. On a high-DPI display getBounds() can

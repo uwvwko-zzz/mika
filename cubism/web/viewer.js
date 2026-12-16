@@ -150,7 +150,7 @@
       ctx.fillRect(370,808,105,532);
       const ankle = ctx.createLinearGradient(0,1260,0,shoeY);
       ankle.addColorStop(0,'rgba(243,231,232,0)');
-      ankle.addColorStop(1,'#f3e4e5');
+      ankle.addColorStop(1,'#fce9e5');
       ctx.fillStyle = ankle;
       ctx.fillRect(370,1260,105,80);
       ctx.restore();
@@ -161,6 +161,17 @@
       // Reuse the original footwear region at its exact model coordinates.
       const h = canvas.height - shoeY;
       ctx.drawImage(texture.baseTexture.resource.source,0,shoeY,canvas.width,h,0,shoeY,canvas.width,h);
+      // Carry the leg palette into the exposed ankle between the shoe wings.
+      const cx=side<0?421:543;
+      const strip=ctx.getImageData(cx-20,shoeY,40,78);
+      const pixels=strip.data;
+      for(let i=0;i<pixels.length;i+=4){
+        const x=i/4%40-20, y=Math.floor(i/160);
+        const w=clamp((18-Math.abs(x))/4,0,1)*clamp((74-y)/20,0,1)
+          *clamp((pixels[i+1]-195)/24,0,1)*clamp((12-Math.abs(pixels[i+2]-pixels[i+1]))/7,0,1);
+        pixels[i]+=12*w; pixels[i+1]+=7*w; pixels[i+2]+=w;
+      }
+      ctx.putImageData(strip,cx-20,shoeY);
       return canvas;
     }
     function updateStockings() {
@@ -177,10 +188,25 @@
       const source = texture;
       texture = fitUnderSkirt(source, true);
       // Full-canvas artwork. Pin the stocking tops and bend below the skirt.
-      const mesh = new PIXI.SimplePlane(texture, 2, 65);
+      const columns=21, rows=129;
+      const mesh = new PIXI.SimplePlane(texture, columns, rows);
       const buffer = mesh.geometry.getBuffer('aVertexPosition');
+      // Rows above the lace are transparent in the standing source.
+      // Exclude them so changing UVs cannot pull the garter over the dress.
+      const indices=mesh.geometry.getIndex();
+      const firstRow=Math.round(820*(rows-1)/texture.height);
+      indices.update(indices.data.slice(firstRow*(columns-1)*6));
       const rest = buffer.data.slice();
-      legs.push({ side, buffer, rest, mesh, source, original: texture,
+      // Concentrate columns around each leg while preserving source UVs.
+      const uv=mesh.geometry.getBuffer('aTextureCoord');
+      for(let i=0;i<rest.length;i+=2){
+        const column=(i/2)%columns;
+        if(column===0 || column===20) continue;
+        rest[i]=buffer.data[i]=486+side*58+(column-10)*10;
+        uv.data[i]=rest[i]/texture.width;
+      }
+      uv.update();
+      legs.push({ side, buffer, rest, mesh, source, uv, first:firstRow*columns*2, original: texture,
         offset: 0, speed: 0, thighOffset: 0, thighSpeed: 0 });
       return mesh;
     }
@@ -200,15 +226,45 @@
         leg.speed += (64 * (target - leg.offset) - 11 * leg.speed) * dt;
         leg.offset += leg.speed * dt;
         const lift = Math.max(0, side * leg.offset) * 0.32;
-        for (let i = 0; i < rest.length; i += 2) {
+        const joint=bendPose && seat ? seat.leg(side,t-seatedAt,bendPose,sleep,held) : null;
+        const {uv}=leg;
+        const center=482+side*53;
+        for (let i = leg.first; i < rest.length; i += 2) {
           const y = rest[i + 1];
-          // Row 33 stays fixed just below the lace. Blend through the knee.
-          if (y <= 846) continue;
           const thigh = clamp((y - 846) / 204, 0, 1);
           const shin = clamp((y - 1020) / 440, 0, 1);
-          buffer.data[i] = rest[i] + leg.thighOffset * thigh * (1 - shin) + leg.offset * shin;
-          buffer.data[i + 1] = y - lift * smooth(shin);
+          const drift=leg.thighOffset*thigh*(1-shin)+leg.offset*shin;
+          const foot=smooth(shin);
+          const x=rest[i];
+          if(!joint && leg.wasBent) uv.data[i+1]=y/leg.source.height;
+          buffer.data[i]=x+drift;
+          buffer.data[i+1]=y-lift*foot;
+          if(!joint) continue;
+
+          const p=bendPose, dx=x-center;
+          // Slide the upper texture behind the lace. Keep the projected
+          // surface continuous across the knee with no stacked triangles.
+          const cap=clamp(Math.abs(dx)/32,0,1);
+          const arc=1-Math.sqrt(1-cap*cap);
+          const hem=820-140*p-(24-34*arc)*p;
+          const visibleTop=1030+hem-joint.kneeY;
+          const cover=1-smooth(clamp((y-825)/205,0,1));
+          const sample=y+(visibleTop-820)*clamp((1030-y)/210,0,1);
+          uv.data[i+1]=sample/leg.source.height;
+          const along=sample-1030;
+          const ankle=310;
+          const length=along>0 ? Math.min(along,ankle)*joint.depth+Math.max(0,along-ankle) : along;
+          const width=1+p*(.34-.11*smooth(clamp((sample-1050)/100,0,1))-.23*smooth(clamp((sample-1150)/200,0,1)));
+          const angle=joint.toe*smooth(clamp((sample-1320)/70,0,1));
+          const lateral=dx*width-side*8*p*smooth(clamp((sample-1040)/88,0,1))*(1-foot);
+          const below=Math.max(0,sample-1340);
+          buffer.data[i]=center+joint.kneeX*(1-cover*.4)+lateral*joint.cos
+            -length*joint.sin-below*Math.sin(angle)+drift*(1-p);
+          buffer.data[i+1]=joint.kneeY+length*joint.cos+lateral*joint.sin
+            +below*(Math.cos(angle)-1)+dx*Math.sin(angle)-lift*foot*(1-p);
         }
+        if(joint || leg.wasBent) uv.update();
+        leg.wasBent=!!joint;
         buffer.update();
       }
     }
@@ -250,6 +306,10 @@
         const angle = hand.angle + (side < 0 ? startLift(greeting) * (.17 - hand.angle) : 0);
         const c = Math.cos(angle), s = Math.sin(angle);
         let i = 0;
+        // Apply the seated turn directly to the hand vertices. PIXI has
+        // already computed world transforms when Cubism updates the cuff.
+        const seatedReach=seatReach();
+        const turn=.61*seatedReach;
         for (const { dx, dy, bend, finger, thumb } of weights) {
           // Turn the back of the hand edge-on before the palm becomes visible.
           const roll=side<0?smooth(clamp((greeting-.17)/.25,0,1)):0;
@@ -260,8 +320,25 @@
           const tuck=side<0 ? startLift(greeting)*smooth(clamp((-dy-7)/27,0,1)) : 0;
           const across=clamp((dx-20)/14,-1,1);
           const reach=stretch*smooth(clamp((-dy+5)/39,0,1));
-          buffer.data[i++] = wrist - side * (x + reach*(20-2*across*across+2*across) - tuck*(3+across*2) + bend * ((c - 1) * x - s * y));
-          buffer.data[i++] = 48 + y - reach*(16-7*across) + tuck*(6*across*across-2) + bend * (s * x + (c - 1) * y);
+          const px=x+reach*(20-2*across*across+2*across)-tuck*(3+across*2)+bend*((c-1)*x-s*y);
+          const py=y-reach*(16-7*across)+tuck*(6*across*across-2)+bend*(s*x+(c-1)*y);
+          // Bend along the forearm centreline. Rotate each cross-section
+          // at the tangent angle so the cuff cannot flare into a wedge.
+          let u=px, v=py;
+          if(turn){
+            const ax=-.56, ay=Math.sqrt(1-ax*ax);
+            const along=(px-22)*ax+(py+33)*ay;
+            const acrossArm=(px-22)*ay-(py+33)*ax;
+            const arc=clamp(along,0,46);
+            const angleAt=turn*arc/46;
+            const cs=Math.cos(angleAt), sn=Math.sin(angleAt);
+            const length=46*sn/turn+(along-arc)*cs+acrossArm*sn;
+            const normal=46*(cs-1)/turn-(along-arc)*sn+acrossArm*cs;
+            u=22+ax*length+ay*normal;
+            v=-33+ay*length-ax*normal;
+          }
+          buffer.data[i++]=wrist-side*(u+24*seatedReach);
+          buffer.data[i++]=48+v-17*bendPose;
         }
         buffer.update();
       }
@@ -510,6 +587,43 @@
     let gazeX = 0, gazeY = 0;
     let blinkAt = -10, talkAt = -10, windAt = -10, nextBlink = 2;
     let closeUp = false;
+    let seat=null, seated=false, seatedAt=0, seatPhase=0, bendPose=0;
+    let standingY=0, pendingAction=null, lastPoseAt=0;
+    const seatReach=()=>smooth(clamp((seatPhase-.09)/.46,0,1));
+
+    function poseSeated(on){
+      if(!seat) return;
+      if(on) pendingAction=null;
+      if(seated===on) return;
+      interact();
+      seated=on;
+      lastPoseAt=now();
+      if(on){
+        if(!seatPhase) seatedAt=lastPoseAt;
+        waveAt=stretchAt=-Infinity;
+        greeting=stretch=0;
+        poseGreeting?.(0,0);
+      }
+    }
+    function positionPose(){
+      model.y=standingY+(closeUp||!seat?0:seat.drop*bendPose*model.scale.y);
+      limbs.position.copyFrom(model.position);
+    }
+    // Move the model and its limbs before PIXI computes world transforms, including on reversal.
+    function updateSeat(){
+      if(!seat || (!seated && !seatPhase)) return;
+      const t=now(), dt=Math.max(0,t-lastPoseAt);
+      lastPoseAt=t;
+      seatPhase=clamp(seatPhase+dt/(seated?1.30:-1.16),0,1);
+      bendPose=smooth(seatPhase);
+      seat.pose(bendPose);
+      positionPose();
+      if(!seatPhase && pendingAction){
+        const next=pendingAction;
+        pendingAction=null;
+        button(next).click();
+      }
+    }
     let fabricAt = -10;
     const stretchDuration=3.25;
     // Shoulder centres in the model's neutral canvas, above the arm frills.
@@ -548,6 +662,8 @@
       model.y = closeUp ? height * 0.48 - model.height * (headOnly ? 0.24 : upperBody ? 0.22 : 0.115) : (height - (showLimbs ? fullHeight * scale : model.height)) / 2;
       limbs.position.copyFrom(model.position);
       limbs.scale.copyFrom(model.scale);
+      standingY=model.y;
+      positionPose();
     }
     new ResizeObserver(layout).observe(stage);
     layout();
@@ -564,16 +680,22 @@
     if (desktop && hands.length === 2 && button('wave')) {
       button('wave').disabled = false;
       button('wave').addEventListener('click', () => {
+        if(seated && !seatPhase) poseSeated(false);
+        if(seatPhase){pendingAction='wave'; poseSeated(false); return;}
         if (dragging || stretch || now()-stretchAt<stretchDuration || now() - waveAt < 2.35) return;
         interact();
+        poseSeated(false);
         waveAt = now();
       });
     }
     if(desktop && hands.length===2 && button('stretch')){
       button('stretch').disabled=false;
       button('stretch').addEventListener('click',()=>{
+        if(seated && !seatPhase) poseSeated(false);
+        if(seatPhase){pendingAction='stretch'; poseSeated(false); return;}
         if(dragging || greeting || now()-waveAt<2.35 || now()-stretchAt<stretchDuration) return;
         interact();
+        poseSeated(false);
         stretchAt=now();
       });
     }
@@ -915,10 +1037,13 @@
             smooth(clamp((2.35 - elapsedWave) / .69, 0, 1));
           flick = Math.sin((elapsedWave - .45) * Math.PI * 3.6);
         }
+        const leanIn=Math.sin(Math.PI*bendPose);
+        values.y-=6*leanIn;
         values.z += 5 * greeting;
         values.body += 2 * greeting;
         moveHands(t, dt, held, flight, dragLean, sleep, petting);
-        poseGreeting?.(greeting,flick);
+        if(!seatPhase) poseGreeting?.(greeting,flick);
+
         flap = held * 0.76 * Math.sin(t * 14);
         app.stage.y = -(flight * (18 + 5 * Math.sin(wind * 9 - 1)) + 5 * held) * model.scale.y;
         if (sleep > 0.8 && t >= nextZ) {
@@ -1275,6 +1400,7 @@
       };
       let lastTime = now();
       let lastX = x;
+      const seatCloth=drawables.ids.indexOf('ArtMeshTopwear');
       const originalUpdate = core.update.bind(core);
       core.update = () => {
         originalUpdate();
@@ -1296,6 +1422,19 @@
           }
         }
         moveSleeves?.(time, dt, gust);
+        if(bendPose>0 && limbs.visible && seatCloth>=0){
+          const cloth=drawables.vertexPositions[seatCloth];
+          for(let i=0;i<cloth.length;i+=2){
+            const x=CanvasOriginX+cloth[i]*PixelsPerUnit-486;
+            const y=CanvasOriginY-cloth[i+1]*PixelsPerUnit;
+            const outer=fade(Math.abs(x),105,255);
+            const arm=outer*fade(y,370,610)*(1-fade(y,665,805));
+            cloth[i]-=Math.sign(x)*24*seatReach()*arm/PixelsPerUnit;
+            cloth[i]+=x*.07*fade(y,520,825)*bendPose/PixelsPerUnit;
+            const drape=seat.fold(y)*(1-.83*outer)+outer*140*fade(y,690,1270)+125*(1-outer)*fade(y,830,1300);
+            cloth[i+1]+=drape*bendPose/PixelsPerUnit;
+          }
+        }
         const bowTime = time - reactionAt;
         const bowSwing = reaction === 'bow' && bowTime < 1.5
           ? 13 * Math.sin(bowTime * 11) * Math.exp(-2 * bowTime) : 0;
@@ -1324,6 +1463,16 @@
     }
     // We drive eye openness in the same pass as head and mouth parameters.
     internal.eyeBlink = undefined;
+    if(desktop && window.makeMikaSeat){
+      seat=window.makeMikaSeat();
+      document.addEventListener('mika-stockings',seat.updateStockings);
+      seat.attach(limbs).catch(error=>console.warn('Seat detail unavailable',error));
+      app.ticker.add(updateSeat,null,PIXI.UPDATE_PRIORITY.HIGH);
+      for(const id of ['sit','stand']){
+        button(id).disabled=false;
+        button(id).addEventListener('click',()=>poseSeated(id==='sit'));
+      }
+    }
     window.__mikaCubism = { model, app, debug };
     for (const id of ['blink', 'talk', 'wind', 'view']) button(id).disabled = false;
     for (const id of ['turn', 'gaze', 'breath', 'all']) {
