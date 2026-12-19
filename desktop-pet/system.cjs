@@ -94,6 +94,12 @@ function attach(pet, scale) {
     persist();
   }
   pet.webContents.on('did-finish-load', () => pet.webContents.send('mika:shoes', prefs.shoes !== false));
+  function setNeckBow(enabled) {
+    prefs.neckBow = enabled;
+    pet.webContents.send('mika:neckBow', enabled);
+    persist();
+  }
+  pet.webContents.on('did-finish-load', () => pet.webContents.send('mika:neckBow', prefs.neckBow !== false));
   function sendStockings() {
     pet.webContents.send('mika:stockings', prefs.stockings !== false);
   }
@@ -119,7 +125,7 @@ function attach(pet, scale) {
   });
   remember();
   runBackup();
-  return { remember, settings, apply, backup, prefs, started, setStockings, setSantaHat, setShoes,
+  return { remember, settings, apply, backup, prefs, started, setStockings, setSantaHat, setShoes, setNeckBow,
     async openFolder() {
       fs.mkdirSync(folder,{recursive:true});
       const message = await shell.openPath(folder);

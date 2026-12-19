@@ -53,6 +53,52 @@
     app.stage.addChild(character);
     const limbs = new PIXI.Container();
     const desktop = document.body.hasAttribute('data-desktop-pet');
+    // The neck bow is painted into the torso atlas, so the alternative
+    // neckline uses the same UVs and follows all existing cloth deformers.
+    if(desktop && nativeGaze){
+      const original=model.textures[0];
+      const neckArt=await PIXI.Texture.fromURL("../limb-parts/NeckReference.png");
+      let plain;
+      function collarTexture(){
+        const source=original.baseTexture.resource.source;
+        const atlas=document.createElement('canvas');
+        atlas.width=source.width; atlas.height=source.height;
+        const c=atlas.getContext('2d');
+        c.drawImage(source,0,0);
+        c.translate(324,0); c.scale(.2,.2);
+        // Isolate the painted neck and clavicles inside the torso UV island.
+        // The jaw and hair are animated separately above this layer.
+        // Extend the adjacent lavender hair into the old collar margins.
+        // Keep the neck narrower under the jaw and flare only at the shoulders.
+        const art=neckArt.baseTexture.resource.source;
+        for(const mirror of [false,true]){
+          c.save();
+          if(mirror){c.translate(812,0);c.scale(-1,1);}
+          c.clip(new Path2D('M264 47 L282 16 H337 V148 L241 161 L232 150 Q277 137 264 47Z'));
+          c.drawImage(art,540,209,62,66,230,14,112,154);
+          c.restore();
+        }
+        const left='M25 226 Q207 190 285 137 C310 119 309 79 306 39';
+        const right='M505 39 C502 79 501 119 526 137 Q604 190 786 227';
+        const neck=new Path2D(left+' L306 16 H505 L505 39 '+right.slice(7)+' L780 351 L642 486 L563 524 L561 569 L501 596 L464 624 L429 611 Q406 548 383 611 L348 624 L311 596 L251 569 L249 524 L161 535 L59 399Z');
+        c.save();
+        c.clip(neck);
+        c.drawImage(art,429,209,530,341,0,14,812,612);
+        const blend=c.createLinearGradient(0,425,0,620);
+        blend.addColorStop(0,'#fce8e400');
+        blend.addColorStop(1,'#fce8e4');
+        c.fillStyle=blend;c.fillRect(0,425,812,205);
+        c.restore();
+        c.strokeStyle='#795261be';c.lineWidth=5;
+        c.stroke(new Path2D(left+' '+right));
+        return PIXI.Texture.from(atlas);
+      }
+      function updateNeckBow(){
+        model.textures[0]=document.body.dataset.neckBow==='false' ? (plain??=collarTexture()) : original;
+      }
+      document.addEventListener('mika-neckBow',updateNeckBow);
+      updateNeckBow();
+    }
     const legs = [];
     // The front lace and the long back skirt share ArtMeshTopwear. Trace
     // the front edge only, in model coordinates, leaving the lining behind.
@@ -755,8 +801,15 @@
 
     stage.addEventListener('pointermove', event => {
       const bounds = stage.getBoundingClientRect();
-      nx = clamp((event.clientX - bounds.left) / bounds.width * 2 - 1, -1, 1);
-      ny = clamp((event.clientY - bounds.top) / bounds.height * 2 - 1, -1, 1);
+      // The desktop pet tracks the cursor within a halo around its window
+      // (see cursorTimer in main.cjs); spread the follow angle over that area
+      // so the eyes still reach full deflection at the halo edge, not at the
+      // window border.
+      const pad = desktop ? Math.max(bounds.width, bounds.height) * 1.2 : 0;
+      const halfWidth = bounds.width / 2 + pad;
+      const halfHeight = bounds.height / 2 + pad;
+      nx = clamp((event.clientX - bounds.left - bounds.width / 2) / halfWidth, -1, 1);
+      ny = clamp((event.clientY - bounds.top - bounds.height / 2) / halfHeight, -1, 1);
     });
     stage.addEventListener('pointerleave', () => { nx = ny = 0; });
     button('blink').addEventListener('click', triggerBlink);
@@ -971,6 +1024,83 @@
       });
       stage.addEventListener('pointerup', finishDrag);
       stage.addEventListener('pointercancel', finishDrag);
+      // Click-through hit test: only opaque character pixels should catch the
+      // mouse. The whole window rectangle is transparent, so a low-resolution
+      // alpha mask of the rendered stage is kept up to date and sampled under
+      // the cursor; the result is reported to the main process, which toggles
+      // ignore-mouse-events for the window. While dragging, the window must
+      // keep receiving the mouse even if the pointer leaves the silhouette.
+      let hitMask = null;
+      let hitMaskAt = -Infinity;
+      let lastHit = null;
+      let lastPointer = null;
+      function refreshHitMask() {
+        const width = stage.clientWidth, height = stage.clientHeight;
+        if (!width || !height) return;
+        const mw = Math.max(24, Math.round(width / 8));
+        const mh = Math.max(24, Math.round(height / 8));
+        const rt = PIXI.RenderTexture.create({ width: mw, height: mh, resolution: 1 });
+        try {
+          app.renderer.render(app.stage, rt, true,
+            new PIXI.Matrix(mw / width, 0, 0, mh / height, 0, 0));
+          hitMask = { width: mw, height: mh, data: app.renderer.plugins.extract.pixels(rt) };
+        } catch {
+          hitMask = null;
+        } finally {
+          rt.destroy(true);
+        }
+      }
+      function cursorOverCharacter(clientX, clientY) {
+        const width = stage.clientWidth, height = stage.clientHeight;
+        if (!width || !height) return false;
+        const rect = stage.getBoundingClientRect();
+        if (!rect.width || !rect.height) return false;
+        const t = now();
+        if (t - hitMaskAt > 0.2) {
+          hitMaskAt = t;
+          refreshHitMask();
+        }
+        if (!hitMask) return false;
+        const x = (clientX - rect.left) / rect.width * width;
+        const y = (clientY - rect.top) / rect.height * height;
+        const col = Math.floor(x / width * hitMask.width);
+        // WebGL framebuffer rows run bottom-up.
+        const row = Math.floor((1 - y / height) * hitMask.height);
+        for (let dr = -1; dr <= 1; dr++) {
+          for (let dc = -1; dc <= 1; dc++) {
+            const c = col + dc, r = row + dr;
+            if (c < 0 || r < 0 || c >= hitMask.width || r >= hitMask.height) continue;
+            if (hitMask.data[(r * hitMask.width + c) * 4 + 3] > 16) return true;
+          }
+        }
+        return false;
+      }
+      function reportHit(over) {
+        if (pointerId !== null) over = true;
+        if (over === lastHit) return;
+        lastHit = over;
+        window.mikaHit?.(over);
+      }
+      stage.addEventListener('pointermove', event => {
+        lastPointer = { x: event.clientX, y: event.clientY };
+        reportHit(cursorOverCharacter(event.clientX, event.clientY));
+      });
+      stage.addEventListener('pointerleave', () => {
+        lastPointer = null;
+        reportHit(false);
+      });
+      stage.addEventListener('pointerup', () => {
+        if (lastPointer) reportHit(cursorOverCharacter(lastPointer.x, lastPointer.y));
+      });
+      new ResizeObserver(() => { hitMaskAt = -Infinity; }).observe(stage);
+      // Poses and idle motion change the silhouette, so refresh the mask even
+      // when the pointer is still, and re-evaluate the hovered pixel.
+      setInterval(() => {
+        if (document.hidden || !lastPointer) return;
+        refreshHitMask();
+        hitMaskAt = now();
+        reportHit(cursorOverCharacter(lastPointer.x, lastPointer.y));
+      }, 250);
       picker.addEventListener('change', () => clearTimeout(expressionTimer));
       document.addEventListener('mika-reply', event => {
         const { expression, action } = event.detail;
@@ -1536,6 +1666,7 @@
         }
         for (const { index, type, points } of moving) {
           const vertices = drawables.vertexPositions[index];
+          if(type==='chestBow' && document.body.dataset.neckBow==='false') continue;
           const offset = springs[type].offset / PixelsPerUnit;
           for (const { i, influence, side } of points) {
             vertices[i] += offset * influence;

@@ -57,17 +57,29 @@ let petScale = 100;
 let lastMenuAt = 0;
 let tray;
 let passThrough = false;
+// True while the cursor sits on an opaque character pixel. The transparent
+// parts of the pet window stay click-through so the desktop underneath stays usable.
+let overPet = false;
 const toggleKey = 'Ctrl+Alt+M';
+
+function updateMousePolicy() {
+  if (!window || window.isDestroyed()) return;
+  // forward:true keeps delivering mouse-move events to the page even while
+  // click-through is active, so the renderer can report when the cursor
+  // re-enters the character.
+  window.setIgnoreMouseEvents(passThrough || !overPet, { forward: true });
+}
 
 function togglePassThrough() {
   if (!window || window.isDestroyed()) return;
   passThrough = !passThrough;
   window.passThrough = passThrough;
   window.initiative?.cancel();
-  window.setIgnoreMouseEvents(passThrough);
   if (passThrough) {
+    overPet = false;
     window.webContents.send('mika:cursor', null);
   }
+  updateMousePolicy();
   updateTray();
 }
 
@@ -207,6 +219,7 @@ function menuState(reset) {
     shortcut: globalShortcut.isRegistered(toggleKey) ? toggleKey : '',
     santaHat: pet.system.prefs.santaHat !== false,
     shoes: pet.system.prefs.shoes !== false,
+    neckBow: pet.system.prefs.neckBow !== false,
     stockings: pet.system.prefs.stockings !== false,
     pinned: pet.isAlwaysOnTop(),
   };
@@ -363,6 +376,7 @@ ipcMain.on('mika-menu:action', (event, message) => {
     case 'pass': togglePassThrough(); sendMenuState(false); break;
     case 'santaHat': pet.system.setSantaHat(pet.system.prefs.santaHat === false); sendMenuState(false); break;
     case 'shoes': pet.system.setShoes(pet.system.prefs.shoes === false); sendMenuState(false); break;
+    case 'neckBow': pet.system.setNeckBow(pet.system.prefs.neckBow === false); sendMenuState(false); break;
     case 'stockings': pet.system.setStockings(pet.system.prefs.stockings === false); sendMenuState(false); break;
     case 'pinned': pet.setAlwaysOnTop(!pet.isAlwaysOnTop()); pet.system.remember(); sendMenuState(false); break;
   }
@@ -459,6 +473,11 @@ function createWindow(port) {
   const pet = window;
   let previous;
   bindDrag(pet);
+  ipcMain.on('mika:hit', (event, over) => {
+    if (pet.isDestroyed() || event.sender !== pet.webContents) return;
+    overPet = !!over;
+    updateMousePolicy();
+  });
   pet.brain = require('../ai/core.cjs')(path.join(app.getPath('userData'), 'mika.db'));
   pet.system = system.attach(pet, () => petScale);
   pet.awareness = require('./awareness.cjs')(pet);
@@ -481,7 +500,11 @@ function createWindow(port) {
     const bounds = pet.getContentBounds();
     const x = point.x - bounds.x;
     const y = point.y - bounds.y;
-    const inside = x >= 0 && y >= 0 && x < bounds.width && y < bounds.height;
+    // Gaze/head tracking reacts within a halo around the pet window instead of
+    // only inside the rectangle, so the eyes keep following the cursor nearby.
+    // The renderer uses the same fraction to spread the follow angle over it.
+    const pad = Math.max(bounds.width, bounds.height) * 1.2;
+    const inside = x >= -pad && y >= -pad && x < bounds.width + pad && y < bounds.height + pad;
     const key = inside ? `${x},${y}` : '';
     if (key === previous) return;
     previous = key;
@@ -497,10 +520,12 @@ function createWindow(port) {
     });
     globalShortcut.register(toggleKey, togglePassThrough);
     updateTray();
+    updateMousePolicy();
     window.show();
   });
   window.on('closed', () => {
     clearInterval(cursorTimer);
+    overPet = false;
     window = undefined;
   });
   window.loadURL(`http://127.0.0.1:${port}/web/winged.html?nativeGaze=1&desktopPet=1`);

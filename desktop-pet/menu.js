@@ -109,6 +109,7 @@ function groups() {
         { label: '圣诞帽', mark: state.santaHat ? '✓' : '', payload: { type: 'santaHat' } },
         { label: '显示丝袜', mark: state.stockings ? '✓' : '', payload: { type: 'stockings' } },
         { label: '显示鞋子', mark: state.shoes ? '✓' : '', payload: { type: 'shoes' } },
+        { label: '显示领结', mark: state.neckBow ? '✓' : '', payload: { type: 'neckBow' } },
       ],
     },
     {

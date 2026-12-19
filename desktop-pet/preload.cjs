@@ -2,6 +2,7 @@ const { ipcRenderer, contextBridge } = require('electron');
 contextBridge.exposeInMainWorld('mikaDrag', {
   move(dx, dy, phase) { ipcRenderer.send('mika:drag', dx, dy, phase); },
 });
+contextBridge.exposeInMainWorld('mikaHit', over => ipcRenderer.send('mika:hit', !!over));
 ipcRenderer.on('mika:santaHat', (_, enabled) => {
   document.body.dataset.santaHat = String(enabled);
   document.dispatchEvent(new Event('mika-santa-hat'));
@@ -9,6 +10,10 @@ ipcRenderer.on('mika:santaHat', (_, enabled) => {
 ipcRenderer.on('mika:shoes', (_, enabled) => {
   document.body.dataset.shoes = String(enabled);
   document.dispatchEvent(new Event('mika-shoes'));
+});
+ipcRenderer.on('mika:neckBow', (_, enabled) => {
+  document.body.dataset.neckBow = String(enabled);
+  document.dispatchEvent(new Event('mika-neckBow'));
 });
 ipcRenderer.on('mika:stockings', (_, enabled) => {
   document.body.dataset.stockings = String(enabled);
