@@ -205,6 +205,8 @@ function menuState(reset) {
     viewReady: menuData?.viewReady !== false,
     passThrough,
     shortcut: globalShortcut.isRegistered(toggleKey) ? toggleKey : '',
+    santaHat: pet.system.prefs.santaHat !== false,
+    shoes: pet.system.prefs.shoes !== false,
     stockings: pet.system.prefs.stockings !== false,
     pinned: pet.isAlwaysOnTop(),
   };
@@ -359,6 +361,8 @@ ipcMain.on('mika-menu:action', (event, message) => {
     case 'expression': pet.webContents.send('mika:expression', message.index); sendMenuState(false); break;
     case 'view': hideMenu(); pet.webContents.send('mika:action', 'view'); break;
     case 'pass': togglePassThrough(); sendMenuState(false); break;
+    case 'santaHat': pet.system.setSantaHat(pet.system.prefs.santaHat === false); sendMenuState(false); break;
+    case 'shoes': pet.system.setShoes(pet.system.prefs.shoes === false); sendMenuState(false); break;
     case 'stockings': pet.system.setStockings(pet.system.prefs.stockings === false); sendMenuState(false); break;
     case 'pinned': pet.setAlwaysOnTop(!pet.isAlwaysOnTop()); pet.system.remember(); sendMenuState(false); break;
   }

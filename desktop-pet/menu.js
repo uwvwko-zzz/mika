@@ -106,7 +106,9 @@ function groups() {
       items: [
         { label: state.viewLabel === '全身' ? '返回全身' : '脸部特写', payload: { type: 'view' }, disabled: !state.viewReady },
         { label: '大小调节…', payload: { type: 'size' } },
+        { label: '圣诞帽', mark: state.santaHat ? '✓' : '', payload: { type: 'santaHat' } },
         { label: '显示丝袜', mark: state.stockings ? '✓' : '', payload: { type: 'stockings' } },
+        { label: '显示鞋子', mark: state.shoes ? '✓' : '', payload: { type: 'shoes' } },
       ],
     },
     {

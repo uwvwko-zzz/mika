@@ -50,6 +50,9 @@ desktop.ini
 *.orig
 *.rej
 
+# Local test/intermediate assets (screenshots, renders, videos, reference images)
+test/
+
 # Large local character reference images
 /紫藤星月天使角色设定集.png
 /薰衣草少女Live2D部件图鉴.png

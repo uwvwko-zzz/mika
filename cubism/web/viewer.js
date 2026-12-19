@@ -174,6 +174,81 @@
       ctx.putImageData(strip,cx-20,shoeY);
       return canvas;
     }
+    let footArt;
+    // Each drawing has its own ankle and toe line in the approved sheet.
+    const footCuts=[
+      [320,830,'M305 830 L336 830 Q335 846 339 863 Q336 879 340 907 L344 948 Q344 967 340 984 Q339 994 330 991 L311 981 Q301 974 296 958 Q292 949 297 927 Q301 900 296 881 Q294 872 300 860 Q306 849 305 830Z'],
+      [401,880,'M385 880 L417 880 Q414 900 418 919 Q415 931 417 944 L409 998 Q408 1014 398 1027 Q385 1041 367 1046 Q354 1049 354 1036 Q353 1014 361 987 L376 932 L377 915 Q383 899 385 880Z'],
+      [1043,830,'M1028 830 L1059 830 Q1058 850 1062 862 L1059 883 L1066 947 Q1067 961 1062 985 Q1060 997 1048 993 Q1026 985 1019 958 Q1015 946 1020 919 L1022 895 Q1016 875 1025 858 Q1029 848 1028 830Z'],
+      [1126,880,'M1110 880 L1142 880 Q1138 904 1143 922 Q1140 935 1144 945 L1133 1000 Q1131 1020 1116 1033 Q1102 1046 1084 1048 Q1073 1049 1075 1028 Q1078 1006 1088 979 L1101 929 Q1100 911 1105 901Z']
+    ];
+    function unshod(texture,side,stockings){
+      const canvas=document.createElement('canvas');
+      canvas.width=texture.width; canvas.height=texture.height;
+      const ctx=canvas.getContext('2d');
+      ctx.drawImage(texture.baseTexture.resource.source,0,0,canvas.width,1340,0,0,canvas.width,1340);
+      const [x,y,path]=footCuts[(stockings?2:0)+(side>0?1:0)];
+      // Keep the ankle width fixed and preserve the forefoot proportions.
+      const cut=document.createElement('canvas');
+      cut.width=140;cut.height=175;
+      const pen=cut.getContext('2d');
+      pen.translate(70-x,-y);
+      pen.clip(new Path2D(path));
+      pen.drawImage(footArt,0,0);
+      // The shoe measures 52-53 px across the ball, excluding wing trim.
+      // The two painted views span ~50 and ~55 px respectively.
+      const end=side>0?168:164;
+      const height=210;
+      // Preserve the calf-to-ankle distance, then foreshorten the toe arc.
+      const sourceY=t=>end*(.71*t+.29*t*t*t);
+      const ankleScale=side>0?1.06:1.1;
+      const ballScale=side>0?.84:.92;
+      for(let row=0;row<height;row++){
+        const t=row/height;
+        const taper=smooth(clamp(t/.53,0,1));
+        const factor=ankleScale+(ballScale-ankleScale)*taper;
+        const offset=side>0?20*t:3*t;
+        const left=(side<0?420:544)+offset-70*factor;
+        const top=sourceY(t);
+        ctx.drawImage(cut,0,top,140,sourceY((row+1)/height)-top,left,1340+row,140*factor,1);
+      }
+      // Match the ankle midtone to this specific calf, keeping painted shadows.
+      const center=side<0?420:544;
+      const patch=ctx.getImageData(center-80,1332,160,290);
+      const pixels=patch.data;
+      if(stockings && side<0){
+        for(let row=8;row<51;row++) for(let col=73;col<86;col++){
+          const k=4*(row*160+col);
+          if(pixels[k]-pixels[k+2]>18) pixels.copyWithin(k,k+32,k+35);
+        }
+      }
+      for(let channel=0;channel<3;channel++){
+        let delta=0;
+        for(let row=0;row<8;row++) for(let col=74;col<=86;col++){
+          const k=4*(row*160+col)+channel;
+          delta+=(pixels[k]-pixels[k+8*640])/104;
+        }
+        for(let i=8*640+channel;i<pixels.length;i+=4){
+          pixels[i]+=delta*(1-.45*smooth(clamp((i/640-35)/180,0,1)));
+        }
+      }
+      ctx.putImageData(patch,center-80,1332);
+      // Carry the last calf cross-section through the ankle transition.
+      const joint=ctx.getImageData((side<0?420:544)-18,1339,36,38);
+      const rgba=joint.data;
+      for(let row=1;row<38;row++){
+        const blend=smooth(row/37);
+        for(let j=0;j<144;j+=4){
+          if(rgba[j+3]<160) continue;
+          for(let channel=0;channel<3;channel++){
+            const k=row*144+j+channel;
+            rgba[k]=rgba[j+channel]*(1-blend)+rgba[k]*blend;
+          }
+        }
+      }
+      ctx.putImageData(joint,(side<0?420:544)-18,1339);
+      return PIXI.Texture.from(canvas);
+    }
     function updateStockings() {
       const visible = document.body.dataset.stockings !== 'false';
       for (const leg of legs) {
@@ -181,7 +256,10 @@
       }
       for (const leg of legs) {
         // Both textures share UVs. Keep the live mesh and its spring state.
-        leg.mesh.shader.texture = visible ? leg.original : leg.base;
+        const dressed=visible ? leg.original : leg.base;
+        const key=visible?'stockingFoot':'bareFoot';
+        leg.mesh.shader.texture=document.body.dataset.shoes==='false'
+          ? (leg[key] ??= unshod(dressed,leg.side,visible)) : dressed;
       }
     }
     function makeLeg(texture, side) {
@@ -496,6 +574,7 @@
     let poseGreeting;
     const fullHeight = 1640;
     if (showLimbs) {
+      if(desktop) footArt=(await PIXI.Texture.fromURL('../limb-parts/FootReference.png')).baseTexture.resource.source;
       const names = ['Arm_R', 'Arm_L', 'Leg_R', 'Leg_L'];
       const textures = await Promise.all(names.map(name =>
         PIXI.Texture.fromURL('../limb-parts/' + name + '_Fitted.png?v=2')));
@@ -508,6 +587,7 @@
       if (hands.length === 2) poseGreeting=await makeGreetingArm();
       if (legs.length) {
         document.addEventListener('mika-stockings', updateStockings);
+        document.addEventListener('mika-shoes', updateStockings);
         updateStockings();
       }
     }
@@ -652,14 +732,19 @@
     }
     const triggerBlink = () => { blinkAt = now(); };
 
+    const hat=desktop && winged && window.makeSantaHat?.(character,model,drawables,canvasInfo);
+    document.addEventListener('mika-santa-hat',layout);
     function layout() {
       const width = stage.clientWidth, height = stage.clientHeight;
       if (!width || !height) return;
       app.renderer.resize(width, height);
-      const scale = Math.min(width / internal.originalWidth, height / (showLimbs ? fullHeight : internal.originalHeight)) * 0.96;
+      const room=hat && document.body.dataset.santaHat!=='false' ? 84 : 0;
+      if(hat) hat.visible=!!room;
+      const scale = Math.min(width / internal.originalWidth, height / (showLimbs ? fullHeight+room : internal.originalHeight)) * 0.96;
       model.scale.set(scale * (closeUp ? ((headOnly || upperBody) ? 1.6 : 3.25) : 1));
       model.x = (width - model.width) / 2;
       model.y = closeUp ? height * 0.48 - model.height * (headOnly ? 0.24 : upperBody ? 0.22 : 0.115) : (height - (showLimbs ? fullHeight * scale : model.height)) / 2;
+      model.y+=room*scale*(closeUp?1.45:.5);
       limbs.position.copyFrom(model.position);
       limbs.scale.copyFrom(model.scale);
       standingY=model.y;
@@ -1404,6 +1489,7 @@
       const originalUpdate = core.update.bind(core);
       core.update = () => {
         originalUpdate();
+        if(hat?.visible) hat.follow();
         const time = now();
         const dt = clamp(time - lastTime, 1 / 240, 1 / 30);
         const turn = clamp((x - lastX) / dt, -7, 7);
